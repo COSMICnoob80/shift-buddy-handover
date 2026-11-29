@@ -373,6 +373,16 @@ a{color:inherit}
   border:1px solid oklch(0.72 0.02 88); padding:4px 7px; border-radius:1px; display:inline-block;
 }
 .doc__gen{font-family:var(--mono); font-size:9.5px; color:var(--paper-ink-2); letter-spacing:.04em; margin-top:7px}
+.doc__share{
+  display:inline-flex; align-items:center; gap:5px; margin-top:10px;
+  height:24px; padding:0 8px; border-radius:1px;
+  border:1px solid oklch(0.55 0.016 88); background:transparent; color:var(--paper-ink);
+  font-family:var(--mono); font-size:9.5px; font-weight:500; letter-spacing:.09em; text-transform:uppercase;
+  transition:background .12s ease, border-color .12s ease;
+}
+.doc__share:hover{background:oklch(0.33 0.016 88); border-color:var(--paper-ink-2)}
+.doc__share:active{transform:translateY(.5px)}
+.doc__share .ico{width:11px; height:11px}
 .block{display:grid; grid-template-columns:44px minmax(0,1fr); border-bottom:1px solid oklch(0.34 0.014 88)}
 .block:last-child{border-bottom:0}
 .block__k{
@@ -567,6 +577,18 @@ a{color:inherit}
 .nextbtn{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--tx-2); border:1px solid transparent; padding:6px 8px; border-radius:var(--r)}
 .nextbtn:hover{color:var(--tx); background:var(--surface); border-color:var(--line)}
 .nextbtn b{font-weight:600}
+
+/* ---------- toast ---------- */
+.toast{
+  position:fixed; left:50%; bottom:24px; z-index:60;
+  padding:8px 14px; border-radius:var(--r);
+  background:var(--bone); color:var(--ink);
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.07em; text-transform:uppercase;
+  opacity:0; pointer-events:none;
+  transform:translate(-50%, 10px);
+  transition:opacity .14s ease, transform .14s ease;
+}
+.toast[data-on="1"]{opacity:1; transform:translate(-50%, 0)}
 
 @media (prefers-reduced-motion: no-preference){
   .tl{animation:tlIn .24s cubic-bezier(.2,.7,.2,1) both}
