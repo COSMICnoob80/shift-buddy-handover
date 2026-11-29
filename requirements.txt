@@ -1,0 +1,9 @@
+# Shift Buddy — hosted demo: standard library only, nothing to install.
+#
+# The text lane (typed pages, voice transcripts) needs no packages, so this file is
+# intentionally empty: `pip install -r requirements.txt` succeeds as a no-op and the
+# Render Build Command can use it.
+#
+# The photographed-page OCR lane is OPTIONAL and runs locally, not on the free hosted
+# tier (measured peak 566 MB > the free instance's 512 MB RAM):
+#   pip install rapidocr_onnxruntime onnxruntime
