@@ -150,7 +150,7 @@ a{color:inherit}
 .btn--ghost{border-color:transparent; color:var(--tx-2)}
 .btn--ghost:hover{border-color:var(--line-2); color:var(--tx); background:var(--surface)}
 .btn .ico{width:13px; height:13px}
-.ico{display:block; flex:none}
+.ico{display:block; flex:none; width:16px; height:16px}
 
 .chip{
   display:inline-flex; align-items:center; gap:5px;
