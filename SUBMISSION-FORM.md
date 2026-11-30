@@ -51,7 +51,7 @@ Shift Buddy Handover
 ## One-line pitch
 
 ```
-Photographed night-shift paper notes become a structured, signed SBAR handoff and a gap list — unattended, local-only, kill-switched.
+Photographed night-shift paper notes become a structured SBAR handoff and a gap list — unattended, local-only, kill-switched.
 ```
 
 ## Repo URL (public, MIT)
