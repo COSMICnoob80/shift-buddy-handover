@@ -1,10 +1,8 @@
 # Hosted demo — one-click deploy (Render, plain Web Service)
 
-> **THE ONE FIELD THAT BREAKS THE BUILD:** on the Render form, the Build Command box
-> comes pre-filled with `pip install -r requirements.txt`. **DELETE that — leave the
-> field EMPTY.** There is no requirements.txt (this project is standard-library only);
-> leaving the pip default makes the deploy fail after a few minutes. Everything else on
-> the form can stay as filled.
+> **Build Command** may be left as the prefilled `pip install -r requirements.txt` — the file
+> exists and is deliberately stdlib-only, so it installs nothing and cannot fail. Or leave it
+> empty; both work.
 
 This is the **look-and-run demo**, not the product. It is the same console and the same
 pipeline as the local one, running on synthetic fixture pages. One thing is different: on a
@@ -33,8 +31,9 @@ these six fields exactly:
 Then **Create Web Service**. First deploy takes a couple of minutes; the log ends with
 `Shift Buddy console on http://0.0.0.0:<port>/  (pad=9000)` and the health check passes.
 
-There is nothing to install: this project is standard library only, so the empty Build Command
-is correct, not an oversight. `requirements.txt` deliberately does not exist.
+There is nothing to install: this project is standard library only, and `requirements.txt`
+exists but is intentionally empty (comments only), so either choice of Build Command — the
+pip default or empty — succeeds. Neither is an oversight.
 
 **Optional env var.** `CONSOLE_PAD=400` makes each demo run short and watchable. Leave it unset
 and a run pads to 9000 neutral pages — fine for a click-through, slower to finish. The console's

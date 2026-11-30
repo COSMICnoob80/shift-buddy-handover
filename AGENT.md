@@ -1,18 +1,20 @@
 # AGENT.md — the agent, in the format judges read
 
-Track: Open · Pitch: turns photographed night-shift paper notes into a structured, signed
+Track: Open · Pitch: turns photographed night-shift paper notes into a structured SBAR
 SBAR handoff and a gap list — unattended, local-only, with a kill switch.
 
 ## Architecture
-Deterministic core, model narrates. Full pipeline in `ARCHITECTURE.md`:
+Deterministic core, templated narrative. Full pipeline in `ARCHITECTURE.md`:
 `inbox/ → ingest (hash, order, refuse unreadable) → extract (OCR + deterministic matching,
 no LLM) → structure (bed/ID, drug-day arithmetic, action due-times) → rules (contradictions,
-duplicates, missing fields) → compose (local GGUF writes SBAR from facts only; templated
-fallback pre-approved) → verify (every number in prose must exist in the facts, else the run
-fails) → out/<date>/ + audit.jsonl`.
+duplicates, missing fields) → compose (deterministic template writes SBAR from facts only;
+local-GGUF narrative lane specified in STACK-FREEZE.md, not wired in v1) → verify (every
+number in prose must exist in the facts, else the run fails) → out/<date>/ + audit.jsonl`.
 
 ## Tools
-Local files, tesseract OCR, one local GGUF model. No cloud services, no API keys.
+Tools: local files; OCR lane (optional, RapidOCR, pip-installable); composer is a
+deterministic template in the submitted path (model: template in status.json); local-GGUF
+narrative lane specified in STACK-FREEZE.md, not wired in v1.
 
 ## Permissions
 Enforced table in `PERMISSIONS.md`. Read inbox + model dir; write out/ + audit; nothing else;

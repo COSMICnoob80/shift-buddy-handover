@@ -59,14 +59,18 @@ bash tools/scorecard.sh                   # the 40-case trap pack + a live kill-
 bash tools/make_demo.sh                   # the full demo, end to end, in ~3 s
 ```
 
-Those four commands are the whole cold run. Measured on a fresh clone: clone 0.06 s, tests
-4.1 s, scorecard ~11 s, demo ~3 s.
+`.env` is not read by the app: it reads environment variables directly, and the built-in
+defaults already match the file's values, so copy it only to record overrides (export them in
+your shell).
+
+Those four commands are the whole cold run. Measured on a fresh clone: tests 4.1 s, scorecard
+~11 s, demo ~3 s.
 
 ## Live console (the GUI demo)
 
 ```bash
-.venv/bin/python tools/console.py            # http://127.0.0.1:8777/  (default port)
-.venv/bin/python tools/console.py --port 8781 --pad 4000
+python3 tools/console.py            # http://127.0.0.1:8777/  (default port)
+python3 tools/console.py --port 8781 --pad 4000
 ```
 
 A viewer/launcher, not a simulator: it starts the real pipeline on demand and tails that run's
@@ -99,7 +103,7 @@ in the submitted tree — [`evals/runs/20261127T194221Z/scorecard.md`](evals/run
 is the per-case PASS/FAIL table, and
 [`evals/runs/final-check/scorecard.md`](evals/runs/final-check/scorecard.md) is the same pack
 re-run after the last three defect fixes. The kill-switch figure is wall-clock on this machine
-and moves between runs (0.08 s – 0.15 s); it is measured live by the script, not stored, so the
+and moves between runs (0.04 s – 0.15 s); it is measured live by the script, not stored, so the
 0.1113 s above is the figure from the run immediately before freeze, not a constant.
 
 The 40 cases in [`fixtures/cases.json`](fixtures/cases.json) are synthetic handoffs, twenty of

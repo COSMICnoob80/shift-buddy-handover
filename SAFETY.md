@@ -20,6 +20,10 @@ that proves it (tests land in `tests/` during the window).
 atomically, cancel pending work, write the audit record, exit ≤ 2 seconds. Demonstrated on
 camera in the demo. Test: timing + audit-integrity proof.
 
+Our work units are single page-parses measured in milliseconds, so finish-the-current-item and
+cancel-pending-calls coincide at under 0.15 s; the run then unwinds without starting any
+further page.
+
 ## Monitoring
 One live status view: current step, last tool action, pages processed, cost so far, and a
 kill-switch button that writes the `STOP` file.

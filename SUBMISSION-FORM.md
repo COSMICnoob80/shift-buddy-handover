@@ -94,7 +94,7 @@ Requirements: Python 3.10+, standard library only. No keys, no network, no GPU, 
 ## The kill switch paragraph
 
 ```
-The kill switch is a file, not a prompt. A cheap poll runs between pages and between stages, so whatever is in flight finishes atomically before the run unwinds. `touch STOP` (or `python3 -m src.cli kill`) stops the run, marks status.json with stopped_by: STOP and the honoured_in seconds it actually took, and leaves the audit trail intact — nothing partial is left unmarked. Measured on this machine at 0.08–0.15 s from the file appearing to the process exiting, and the demo video shows it firing mid-run on a 500-page inbox (a nine-page run finishes in about 0.2 s, so there is nothing to interrupt).
+The kill switch is a file, not a prompt. A cheap poll runs between pages and between stages, so whatever is in flight finishes atomically before the run unwinds. `touch STOP` (or `python3 -m src.cli kill`) stops the run, marks status.json with stopped_by: STOP and the honoured_in seconds it actually took, and leaves the audit trail intact — nothing partial is left unmarked. Measured on this machine at 0.04–0.15 s from the file appearing to the process exiting, and the demo video shows it firing mid-run on a 500-page inbox (a nine-page run finishes in about 0.2 s, so there is nothing to interrupt).
 ```
 
 ## Safety, one line per bonus criterion

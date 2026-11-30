@@ -16,5 +16,7 @@ test committed in `tests/`.
 | 9 | Print a field it could not read | **no** | refusals are recorded, never guessed |
 | 10 | Continue after kill switch (`STOP` file / SIGTERM) | **no** | exit ≤ 2 s, pending work cancelled, audit intact |
 
-Model: local GGUF only (`SBH_MODEL_PATH`). OCR: local tesseract. There is no API key for
-this project; `.env.example` contains paths and limits, not credentials.
+Model: deterministic template composer in the submitted path (`model: template` in
+`status.json`); optional local-GGUF narrative lane specified in `STACK-FREEZE.md`, not wired
+in v1. OCR: optional local RapidOCR (`pip install rapidocr-onnxruntime`). There is no API key
+for this project; `.env.example` contains paths and limits, not credentials.
