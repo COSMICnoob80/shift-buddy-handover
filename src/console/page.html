@@ -177,6 +177,7 @@
             <button type="button" data-mode="sbar" aria-pressed="true">SBAR</button>
             <button type="button" data-mode="ward" aria-pressed="false">Ward format</button>
           </div>
+          <button class="btn btn--ghost" id="printHandoff" type="button" title="Opens the print dialog with the handover only &mdash; choose Save as PDF">Save as PDF</button>
           <span class="hint" id="docStamp">&mdash;</span>
         </div>
       </div>
@@ -205,9 +206,10 @@
           <div class="gaps__foot" id="gapFoot">&mdash;</div>
         </div>
       </div>
+      <div id="printDocs" class="printdocs" aria-hidden="true"></div>
 
       <div class="screenfoot">
-        <span class="hint">Citation key: each <span class="mono">[p. N]</span> resolves to a page in the audit. Ward format re-orders the same facts; it cannot add or drop one.</span>
+        <span class="hint">Citation key: each small <span class="mono">src: p.N</span> tag at the end of a line resolves to a page in the audit. Ward format re-orders the same facts; it cannot add or drop one.</span>
         <button class="nextbtn" type="button" data-goto="5">Check the record <b>Every step, recorded &rarr;</b></button>
       </div>
     </section>
@@ -217,6 +219,7 @@
       <div class="screenhead">
         <div>
           <h1>Assisted resolve</h1>
+          <p class="lede lede--plain">Some pages are too hard to read automatically. You look at the photo, and either type what it says or tap to send ONE cropped page to a cloud reader. The result is marked human-confirmed.</p>
           <p class="lede">A design for a human-in-the-loop opt-in lane. It is <b>not wired in v1</b>: there is no cloud reader in this build, so this screen never sends anything.</p>
         </div>
         <div class="headaction">
@@ -703,22 +706,91 @@
     return {title, patients, actions};
   }
 
+  /* ---------------- citations: shown once per line, never inline ---------------- */
+  const CITE_RE = /\[p\.\s*([0-9,\s]+)\]/g;
+  function citePages(s){
+    const pages = [];
+    String(s==null?"":s).replace(CITE_RE, (m, group)=>{
+      String(group).split(",").forEach(p=>{
+        const t = p.trim();
+        if(t && pages.indexOf(t) === -1) pages.push(t);
+      });
+      return " ";
+    });
+    return pages;
+  }
+  function citeText(s){
+    return String(s==null?"":s)
+      .replace(CITE_RE," ")
+      .replace(/\s{2,}/g," ")
+      .replace(/\s+([.,;:])/g,"$1")
+      .trim();
+  }
+  function srcLabel(pages){
+    return pages.map(p=>"p."+p).join(", ");
+  }
+  /* End-of-line superscript: the one marker a reader sees for the whole line. */
   function cite(s){
-    return esc(s).replace(/\[p\.\s*[\d,\s]+\]/g, (m)=>'<span class="fact">'+m+'</span>');
+    const pages = citePages(s);
+    const text = esc(citeText(s));
+    if(!pages.length) return text;
+    return text + '<sup class="src" title="cite:'+esc(pages.join(","))+'">src: '+esc(srcLabel(pages))+'</sup>';
+  }
+  /* Right-aligned tag for list rows (meds, plan, overnight actions). */
+  function srcTag(pages){
+    if(!pages || !pages.length) return "";
+    return '<span class="src-tag" title="cite:'+esc(pages.join(","))+'">src: '+esc(srcLabel(pages))+'</span>';
   }
   /* ---------------- share one patient's handover (client-side only) ---------------- */
   function stripCites(s){
-    return String(s==null?"":s)
-      .replace(/\[p\.\s*[\d,\s]+\]/g,"")
-      .replace(/\s+([.,;:])/g,"$1")
-      .replace(/[ \t]{2,}/g," ")
-      .trim();
+    return citeText(s);
   }
-  function sbarPlainText(p){
+  /* Medication duration is display-only: parsed from the real fact line, never invented. */
+  const MED_DAY_RE = /\bday\s+(\d+)(?:\s+of\s+(\d+))?\b/i;
+  function medParts(line){
+    const pages = citePages(line);
+    let text = citeText(line);
+    let day = "";
+    const m = text.match(MED_DAY_RE);
+    if(m){
+      day = "day " + m[1] + (m[2] ? " of " + m[2] : "");
+      text = (text.slice(0, m.index) + text.slice(m.index + m[0].length))
+        .replace(/\s{2,}/g," ").replace(/\s+([.,;:])/g,"$1").trim();
+    }
+    return {text, day, pages};
+  }
+  function overActions(p){
+    return (S.parsed ? S.parsed.actions : []).filter(a=>{
+      const needle = "Bed " + p.bed + " ";
+      return a.indexOf(needle) === 0 || a.indexOf("Bed " + p.bed) === 0;
+    });
+  }
+  function handoverPlainText(p, mode){
     const lines = [];
-    lines.push("Ward handover — Bed " + p.bed + (p.name ? " · " + p.name : "") +
-      " (Shift Buddy draft — verify against the notes)");
+    lines.push("Verify against the notes — Shift Buddy draft, not a medical record.");
+    lines.push("Bed " + p.bed + (p.name ? " · " + p.name : "") +
+      (mode === "ward" ? " · Ward format" : " · SBAR"));
     lines.push("");
+    if(mode === "ward"){
+      lines.push("F — Findings");
+      lines.push(stripCites(p.issues) || "Not documented.");
+      const a = stripCites(p.a);
+      if(a && a !== stripCites(p.issues)) lines.push(a);
+      lines.push("");
+      lines.push("M — Medications");
+      if(p.meds.length) p.meds.forEach(m=>lines.push("• " + stripCites(m)));
+      else lines.push(stripCites(p.medNote) || "Meds: none documented");
+      lines.push("");
+      lines.push("P — Plan");
+      if(p.plan.length) p.plan.forEach(x=>lines.push("• " + stripCites(x)));
+      else lines.push("No outstanding actions documented.");
+      lines.push("");
+      lines.push("O — Over to on-call");
+      const over = overActions(p);
+      if(over.length) over.forEach(x=>lines.push("• " + stripCites(x)));
+      else lines.push("No overnight action documented for this bed.");
+      return lines.join("\n");
+    }
     lines.push("S — Situation");
     lines.push(stripCites(p.s) || "Not documented.");
     lines.push("");
@@ -771,9 +843,9 @@
     }
     legacyCopy(text);
   }
-  async function sharePatient(p){
+  async function sharePatient(p, mode){
     const title = "Handover — BED " + p.bed + (p.name ? " · " + p.name : "");
-    const text = sbarPlainText(p);
+    const text = handoverPlainText(p, mode || S.mode);
     if(navigator.share){
       try { await navigator.share({title: title, text: text}); return; }
       catch(e){ if(e && e.name === "AbortError") return; }
@@ -783,35 +855,34 @@
 
   function medsBlock(p){
     if(p.meds.length){
-      return '<ul class="medlist">'+p.meds.map(m=>'<li><span>'+cite(m)+'</span></li>').join("")+'</ul>';
+      return '<ul class="medlist">'+p.meds.map(m=>{
+        const part = medParts(m);
+        const meta = (part.day ? '<span class="medday">'+esc(part.day)+'</span>' : "") + srcTag(part.pages);
+        return '<li><span>'+esc(part.text)+'</span><span class="rowmeta">'+meta+'</span></li>';
+      }).join("")+'</ul>';
     }
     return '<p>'+cite(p.medNote || "Meds: none documented")+'</p>';
   }
   function planBlock(p){
     if(p.plan.length){
-      return '<ul class="medlist">'+p.plan.map(x=>'<li><span>'+cite(x)+'</span></li>').join("")+'</ul>';
+      return '<ul class="medlist">'+p.plan.map(x=>'<li><span>'+esc(citeText(x))+'</span>'+srcTag(citePages(x))+'</li>').join("")+'</ul>';
     }
     return '<p>No outstanding actions documented.</p>';
   }
   function overBlock(p){
-    const mine = (S.parsed ? S.parsed.actions : []).filter(a=>{
-      const needle = "Bed " + p.bed + " ";
-      return a.indexOf(needle) === 0 || a.indexOf("Bed " + p.bed) === 0;
-    });
+    const mine = overActions(p);
     if(mine.length){
-      return '<ul class="medlist">'+mine.map(a=>'<li><span>'+cite(a)+'</span></li>').join("")+'</ul>';
+      return '<ul class="medlist">'+mine.map(a=>'<li><span>'+esc(citeText(a))+'</span>'+srcTag(citePages(a))+'</li>').join("")+'</ul>';
     }
     return '<p>No overnight action documented for this bed.</p>';
   }
 
   function renderPatientDoc(p, mode){
-    const share = mode==="sbar"
-      ? '<button class="doc__share" type="button" data-share="1" '+
-        'title="Shares this patient&rsquo;s handover text only &mdash; check before sending" '+
-        'aria-label="Share this patient&rsquo;s handover as plain text">'+
-        '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.4V2.2M5.2 5 8 2.2 10.8 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"/><path d="M3.2 9.2V14h9.6V9.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'+
-        'Share</button>'
-      : "";
+    const share = '<button class="doc__share" type="button" data-share="1" '+
+      'title="Shares this patient&rsquo;s handover text only &mdash; check before sending" '+
+      'aria-label="Share this patient&rsquo;s handover as plain text">'+
+      '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.4V2.2M5.2 5 8 2.2 10.8 5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"/><path d="M3.2 9.2V14h9.6V9.2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>'+
+      'Share</button>';
     const head = '<header class="doc__head"><div>' +
       '<h2 class="doc__name">'+(mode==="ward" ? "Bed "+esc(p.bed) : esc(p.name||"Name not read"))+'</h2>'+
       '<div class="doc__meta"><span>'+(mode==="ward" ? esc(p.name||"name not read") : "Bed "+esc(p.bed))+'</span>'+
@@ -850,7 +921,7 @@
     }).join("");
     $("docHost").innerHTML = renderPatientDoc(ps[S.activeIdx], S.mode);
     const shareBtn = $("docHost").querySelector("[data-share]");
-    if(shareBtn) shareBtn.addEventListener("click", ()=>sharePatient(ps[S.activeIdx]));
+    if(shareBtn) shareBtn.addEventListener("click", ()=>sharePatient(ps[S.activeIdx], S.mode));
     $("patientIndex").querySelectorAll("[data-idx]").forEach(b=>{
       b.addEventListener("click", ()=>{ S.activeIdx = Number(b.dataset.idx); renderHandoff(); });
     });
@@ -893,6 +964,30 @@
       document.querySelectorAll("#modeSeg [data-mode]").forEach(x=>x.setAttribute("aria-pressed", x===b?"true":"false"));
       renderHandoff();
     });
+  });
+
+  /* ---------------- save the handover as a PDF (browser print) ---------------- */
+  $("printHandoff").addEventListener("click", ()=>{
+    if(!S.parsed || !S.parsed.patients.length){ toast("No handoff to save yet"); return; }
+    // whole handover: every patient, one after another, then the gap list
+    const host = $("printDocs");
+    if(host && S.parsed.patients.length){
+      host.innerHTML = S.parsed.patients.map(p => renderPatientDoc(p, S.mode)).join("");
+      const gapsBlock = $("gapList") ? $("gapList").closest(".gaps") : null;
+      if(gapsBlock) host.insertAdjacentHTML("beforeend", gapsBlock.outerHTML);
+      document.body.classList.add("print-all");
+    }
+    const prev = document.title;
+    const label = S.mode === "ward" ? "Ward handover" : "SBAR handover";
+    document.title = label + " — " + (S.parsed.patients[S.activeIdx].bed ? "Bed " + S.parsed.patients[S.activeIdx].bed : "handoff");
+    const restore = ()=>{
+      document.title = prev;
+      window.removeEventListener("afterprint", restore);
+      document.body.classList.remove("print-all");
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+    setTimeout(restore, 500); // headless captures with no print event
   });
 
   /* ---------------- audit viewer ---------------- */
