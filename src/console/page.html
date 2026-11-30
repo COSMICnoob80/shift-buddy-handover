@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shift Buddy · live console</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0f14">
+<meta name="application-name" content="Shift Buddy Console">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shift Buddy">
 <link rel="stylesheet" href="/console.css">
 </head>
 <body>
@@ -869,6 +876,24 @@
     }
     return '<p>No outstanding actions documented.</p>';
   }
+  /* A real handoff can hold zero patient sections (every page refused). Show the
+     document as written: "No handoff yet" would be false. */
+  function renderEmptyHandoff(){
+    const title = (S.parsed && S.parsed.title) || ("Handoff — " + ((S.meta && S.meta.date) || ""));
+    $("patientIndex").innerHTML = "";
+    $("docHost").innerHTML =
+      '<article class="doc" style="padding:26px">' +
+        '<header class="doc__head"><div><h2 class="doc__name">No patients composed</h2>' +
+        '<div class="doc__meta"><span>'+esc(title)+'</span>' +
+        '<span>'+(S.stats.refused||0)+' pages refused</span></div></div>' +
+        '<div class="doc__stamp"><span class="stamp">GAPS</span>' +
+        '<div class="doc__gen">as written</div></div></header>' +
+        '<p style="margin:16px 0 12px">This run composed no patient sections. The handoff below is the document as written; the gap list names every page that was not read, and nothing was filled in.</p>' +
+        '<pre class="mono" style="white-space:pre-wrap;margin:0;font-size:12px;line-height:1.7;color:var(--paper-ink-2);border-top:1px solid var(--line);padding-top:12px">' +
+        esc(S.handoff) + '</pre>' +
+        '<div class="doc__foot"><span>0 page refs</span><span>as written &middot; run '+esc(S.run||"")+'</span></div>' +
+      '</article>';
+  }
   function overBlock(p){
     const mine = overActions(p);
     if(mine.length){
@@ -955,6 +980,7 @@
       $("patientIndex").innerHTML = ""; renderGaps(); return;
     }
     S.parsed = parseHandoff(S.handoff);
+    if(!S.parsed.patients.length) renderEmptyHandoff();
     renderHandoff(); renderGaps();
   }
 
@@ -968,18 +994,25 @@
 
   /* ---------------- save the handover as a PDF (browser print) ---------------- */
   $("printHandoff").addEventListener("click", ()=>{
-    if(!S.parsed || !S.parsed.patients.length){ toast("No handoff to save yet"); return; }
+    if(!S.parsed || !S.handoff){ toast("No handoff to save yet"); return; }
+    const hasPatients = S.parsed.patients.length > 0;
     // whole handover: every patient, one after another, then the gap list
     const host = $("printDocs");
-    if(host && S.parsed.patients.length){
+    if(host && hasPatients){
       host.innerHTML = S.parsed.patients.map(p => renderPatientDoc(p, S.mode)).join("");
       const gapsBlock = $("gapList") ? $("gapList").closest(".gaps") : null;
       if(gapsBlock) host.insertAdjacentHTML("beforeend", gapsBlock.outerHTML);
       document.body.classList.add("print-all");
+    } else if(host){
+      // zero patient sections: print the document as written, not an empty page
+      host.innerHTML = $("docHost").innerHTML;
+      document.body.classList.add("print-all");
     }
     const prev = document.title;
     const label = S.mode === "ward" ? "Ward handover" : "SBAR handover";
-    document.title = label + " — " + (S.parsed.patients[S.activeIdx].bed ? "Bed " + S.parsed.patients[S.activeIdx].bed : "handoff");
+    document.title = hasPatients
+      ? label + " — " + (S.parsed.patients[S.activeIdx].bed ? "Bed " + S.parsed.patients[S.activeIdx].bed : "handoff")
+      : label + " — no patients composed";
     const restore = ()=>{
       document.title = prev;
       window.removeEventListener("afterprint", restore);
@@ -1069,12 +1102,15 @@
   /* ---------------- boot ---------------- */
   async function boot(){
     try {
-      const meta = await api("/api/meta");
+      const wanted = new URLSearchParams(location.search).get("run");
+      const meta = await api("/api/meta" + (wanted ? "?run=" + encodeURIComponent(wanted) : ""));
       if(meta && meta.run){
         S.run = meta.run; S.meta = meta; S.stats = meta.stats||{};
         $("runIdLabel").textContent = (meta.run||"").slice(-10);
         $("inboxPath").textContent = meta.inbox||"";
-        $("inboxHint").textContent = (meta.pad||0)+" pages · padded for a watchable run";
+        $("inboxHint").textContent = meta.live === false
+          ? (meta.pad||0)+" pages · completed run, read from disk"
+          : (meta.pad||0)+" pages · padded for a watchable run";
         $("fileFoot").textContent = (meta.pad||0)+" pages · read locally";
         if(meta.running){ setPhase("running"); startPolling(); }
         else {

@@ -8,7 +8,9 @@ Endpoints
 ---------
 GET  /                     the console page
 GET  /console.css          the reused visual base
+GET  /manifest.webmanifest the web app manifest
 GET  /healthz              hosted-demo health check (synthetic data only)
+GET  /api/runs             completed runs found on disk under out/console
 GET  /api/meta?run=ID      run metadata + live counters (from audit records)
 GET  /api/audit?run&offset returns audit records appended since ``offset``
 GET  /api/status?run       the real status.json (or null)
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -34,14 +37,20 @@ from urllib.parse import parse_qs, urlparse
 REPO = Path(__file__).resolve().parents[2]
 CONSOLE_DIR = Path(__file__).resolve().parent
 OUT_BASE = REPO / "out" / "console"
+MANIFEST = "static/manifest.webmanifest"
 FIXTURES = REPO / "fixtures" / "cases.json"
 DEFAULT_DATE = "2026-11-28"
 DEFAULT_PAD = int(os.environ.get("SBH_CONSOLE_PAD") or 9000)
 
 _lock = threading.Lock()
 _runs: dict[str, "Run"] = {}
+_disk_runs: dict[str, "DiskRun"] = {}
 _current: str | None = None
 _scorecard_cache: dict | None = None
+
+# Run ids are directory names under OUT_BASE; never a path.
+_RID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _stamp() -> str:
@@ -127,7 +136,299 @@ class Run:
         return "\n".join(lines[-n:])
 
 
-def _stats(run: Run) -> dict:
+class DiskRun:
+    """A completed run read back from ``out/console``.
+
+    Same surface as :class:`Run`, with no process and no writes: ``proc`` is
+    always ``None``, ``running()`` is always ``False`` and ``shift_dir`` is the
+    directory that actually holds the ``audit.jsonl`` (which is not always
+    ``<rid>/out/<date>``; CLI-composed runs keep everything in one directory).
+    """
+
+    def __init__(self, rid: str, shift_dir: Path, layout: str, date: str):
+        self.id = rid
+        self.layout = layout
+        self.date = date
+        self.proc = None
+        self.read_only = True
+        base = OUT_BASE / rid
+        self._shift_dir = Path(shift_dir)
+        self.inbox = base / "_inbox" if (base / "_inbox").is_dir() else base
+        self.out_root = base / "out" if layout == "started" else base
+        self.stop_path = base / "STOP"
+        self.tailer = Tailer(self.audit_path())
+        self.tailer.poll()
+        self.pad = 0
+        self.started = None
+        for rec in self.tailer.records:
+            if self.started is None and rec.get("ts"):
+                self.started = str(rec["ts"])
+            if rec.get("kind") in ("run_begin", "run_start") and not self.pad:
+                try:
+                    self.pad = int(rec.get("page_count") or 0)
+                except (TypeError, ValueError):
+                    self.pad = 0
+        if self.started is None:
+            self.started = _mtime_iso(self._shift_dir)
+        # The run records its own inbox; show that when it still exists.
+        for rec in self.tailer.records:
+            if rec.get("kind") in ("run_begin", "run_start") and rec.get("inbox"):
+                candidate = Path(str(rec["inbox"]))
+                if not candidate.is_absolute():
+                    candidate = REPO / candidate
+                try:
+                    if candidate.is_dir():
+                        self.inbox = candidate
+                except OSError:
+                    pass
+                break
+
+    @property
+    def shift_dir(self) -> Path:
+        return self._shift_dir
+
+    def audit_path(self) -> Path:
+        return self._shift_dir / "audit.jsonl"
+
+    def running(self) -> bool:
+        return False
+
+    def status(self) -> dict | None:
+        path = self._shift_dir / "status.json"
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    def read_text(self, name: str) -> str | None:
+        path = self._shift_dir / name
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    def log_tail(self, n: int = 40) -> str:
+        for path in (OUT_BASE / self.id / "run.log",
+                     self._shift_dir.parent / "run.log"):
+            if path.exists():
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                return "\n".join(lines[-n:])
+        return ""
+
+
+def _mtime_iso(path: Path) -> str | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+    except OSError:
+        return None
+
+
+def _read_audit_head(path: Path, limit: int = 40) -> list[dict]:
+    """First few parsed records only: enough for run_begin / run_start."""
+    out: list[dict] = []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except Exception:
+                    continue
+                if len(out) >= limit:
+                    break
+    except OSError:
+        return out
+    return out
+
+
+def _count_records(path: Path) -> int:
+    total = 0
+    tail = b""
+    try:
+        with open(path, "rb") as handle:
+            while True:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    break
+                total += chunk.count(b"\n")
+                tail = chunk[-1:]
+    except OSError:
+        return 0
+    if tail and tail != b"\n":
+        total += 1
+    return total
+
+
+def _disk_shift(rid: str) -> tuple[Path, str] | None:
+    """The directory holding this run's audit.jsonl, in any of three layouts.
+
+    ``<rid>/out/<date>/audit.jsonl``  the layout ``start_run`` writes
+    ``<rid>/<date>/audit.jsonl``      a date-named subdirectory
+    ``<rid>/audit.jsonl``             flat, as the CLI composes a real run
+    """
+    if not rid or not _RID_RE.match(rid):
+        return None
+    base = OUT_BASE / rid
+    try:
+        if not base.is_dir() or base.resolve().parent != OUT_BASE.resolve():
+            return None
+    except OSError:
+        return None
+
+    found: list[tuple[int, Path, str]] = []  # (preference, dir, layout); 1 = best
+    audit = base / "audit.jsonl"
+    if audit.is_file() and os.access(audit, os.R_OK):
+        found.append((3, base, "flat"))
+    try:
+        children = list(base.iterdir())
+    except OSError:
+        children = []
+    for child in children:
+        if not child.is_dir():
+            continue
+        if child.name == "out":
+            try:
+                date_dirs = list(child.iterdir())
+            except OSError:
+                continue
+            for date_dir in date_dirs:
+                candidate = date_dir / "audit.jsonl"
+                if (date_dir.is_dir() and candidate.is_file()
+                        and os.access(candidate, os.R_OK)):
+                    found.append((1, date_dir, "started"))
+        elif _DATE_RE.match(child.name):
+            candidate = child / "audit.jsonl"
+            if candidate.is_file() and os.access(candidate, os.R_OK):
+                found.append((2, child, "dated"))
+    if not found:
+        return None
+
+    def rank(item: tuple[int, Path, str]) -> tuple[int, float]:
+        try:
+            mtime = item[1].stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        return (item[0], -mtime)
+
+    _, shift_dir, layout = min(found, key=rank)
+    return shift_dir, layout
+
+
+def _disk_date(shift_dir: Path, layout: str, head: list[dict]) -> str:
+    if layout in ("started", "dated") and _DATE_RE.match(shift_dir.name):
+        return shift_dir.name
+    for rec in head:
+        shift = rec.get("shift") or {}
+        if rec.get("kind") in ("run_begin", "run_start") and shift.get("date"):
+            return str(shift["date"])
+    summary = shift_dir / "summary.json"
+    if summary.exists():
+        try:
+            date = (json.loads(summary.read_text(encoding="utf-8")) or {}).get("shift", {}).get("date")
+            if date:
+                return str(date)
+        except Exception:
+            pass
+    try:
+        return datetime.fromtimestamp(shift_dir.stat().st_mtime).strftime("%Y-%m-%d")
+    except OSError:
+        return ""
+
+
+def _load_disk(rid: str | None) -> "DiskRun | None":
+    """Load (and memoise) one completed run from disk. Read-only."""
+    if not rid:
+        return None
+    cached = _disk_runs.get(rid)
+    if cached is not None:
+        return cached
+    found = _disk_shift(rid)
+    if found is None:
+        return None
+    shift_dir, layout = found
+    head = _read_audit_head(shift_dir / "audit.jsonl")
+    run = DiskRun(rid, shift_dir, layout, _disk_date(shift_dir, layout, head))
+    _disk_runs[rid] = run
+    return run
+
+
+def _latest_disk() -> "DiskRun | None":
+    newest: str | None = None
+    newest_mtime = -1.0
+    try:
+        entries = list(OUT_BASE.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        found = _disk_shift(entry.name)
+        if found is None:
+            continue
+        try:
+            mtime = found[0].stat().st_mtime
+        except OSError:
+            continue
+        if mtime > newest_mtime:
+            newest, newest_mtime = entry.name, mtime
+    return _load_disk(newest)
+
+
+def list_runs() -> dict:
+    """Every run under OUT_BASE that has a readable audit.jsonl, newest first."""
+    rows: list[dict] = []
+    try:
+        entries = list(OUT_BASE.iterdir())
+    except OSError:
+        entries = []
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        found = _disk_shift(entry.name)
+        if found is None:
+            continue
+        shift_dir, layout = found
+        audit = shift_dir / "audit.jsonl"
+        head = _read_audit_head(audit, 5)
+        try:
+            size = audit.stat().st_size
+            mtime = audit.stat().st_mtime
+        except OSError:
+            continue
+        files = {name: 1 if (shift_dir / name).is_file() else 0
+                 for name in ("handoff.md", "gaps.md", "status.json", "summary.json")}
+        try:
+            files["total"] = sum(1 for p in shift_dir.iterdir() if p.is_file())
+        except OSError:
+            files["total"] = 0
+        live = _runs.get(entry.name)
+        rows.append({
+            "run": entry.name,
+            "date": _disk_date(shift_dir, layout, head),
+            "layout": layout,
+            "shift_dir": str(shift_dir),
+            "audit_path": str(audit),
+            "audit_bytes": size,
+            "audit_records": _count_records(audit),
+            "files": files,
+            "has_handoff": bool(files["handoff.md"]),
+            "has_gaps": bool(files["gaps.md"]),
+            "running": bool(live and live.running()),
+            "live": live is not None,
+            "started": next((str(r.get("ts")) for r in head
+                             if r.get("kind") in ("run_begin", "run_start") and r.get("ts")), None),
+            "modified": datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "_mtime": mtime,
+        })
+    rows.sort(key=lambda r: r["_mtime"], reverse=True)
+    for row in rows:
+        row.pop("_mtime", None)
+    return {"runs": rows, "ids": [r["run"] for r in rows],
+            "count": len(rows), "out_base": str(OUT_BASE)}
+
+
+def _stats(run: "Run | DiskRun") -> dict:
     """Every counter, derived only from the real audit records."""
     st = {
         "pages_read": 0,
@@ -179,10 +480,11 @@ def _stats(run: Run) -> dict:
     return st
 
 
-def _meta(run: Run) -> dict:
+def _meta(run: "Run | DiskRun") -> dict:
     run.tailer.poll()
     stats = _stats(run)
     status = run.status() or {}
+    read_only = bool(getattr(run, "read_only", False))
     return {
         "run": run.id,
         "date": run.date,
@@ -193,6 +495,8 @@ def _meta(run: Run) -> dict:
         "audit_path": str(run.audit_path()),
         "stop_path": str(run.stop_path),
         "running": run.running(),
+        "live": not read_only,
+        "read_only": read_only,
         "started": run.started,
         "stats": stats,
         "exit_reason": status.get("exit_reason") or stats.get("exit_reason"),
@@ -253,15 +557,36 @@ def _resolve(rid: str | None) -> Run | None:
     return _runs.get(_current) if _current else None
 
 
+def _resolve_or_load(rid: str | None = None) -> "Run | DiskRun | None":
+    """Live run first; otherwise read the same id back from disk.
+
+    With no id at all this still prefers the current in-memory run and only
+    falls back to the newest completed run on disk, so a freshly opened console
+    shows a real record instead of an empty screen.
+    """
+    run = _resolve(rid)
+    if run is not None:
+        return run
+    if rid:
+        return _load_disk(rid)
+    return _latest_disk()
+
+
 def kill_run(rid: str | None) -> dict | None:
     with _lock:
         run = _resolve(rid)
         if run is None:
-            return None
+            # A completed run on disk has nothing to stop: name it, write nothing.
+            stale = _load_disk(rid) if rid else _latest_disk()
+            if stale is None:
+                return None
+            return {"run": stale.id, "live": False, "stop_path": None,
+                    "killed_at": None, "shift_dir": str(stale.shift_dir),
+                    "error": "run is not live; nothing to stop"}
         run.stop_path.parent.mkdir(parents=True, exist_ok=True)
         # Same primitive the CLI uses: an empty STOP file the poll sees.
         run.stop_path.write_text("", encoding="utf-8")
-        return {"stop_path": str(run.stop_path), "run": run.id,
+        return {"stop_path": str(run.stop_path), "run": run.id, "live": True,
                 "killed_at": datetime.now().isoformat(timespec="milliseconds")}
 
 
@@ -295,10 +620,11 @@ def run_scorecard() -> dict:
         "run_dir": str(out),
     }
     honoured = None
-    with _lock:
-        cur = _runs.get(_current) if _current else None
+    cur = _resolve_or_load(_current)
     if cur:
         honoured = (cur.status() or {}).get("honoured_in")
+        if honoured is None:
+            honoured = _stats(cur).get("honoured_in")
     summary["honoured_in"] = honoured
     with _lock:
         _scorecard_cache = summary
@@ -338,15 +664,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._file("page.html", "text/html; charset=utf-8")
         if path == "/console.css":
             return self._file("console.css", "text/css; charset=utf-8")
+        if path == "/manifest.webmanifest":
+            return self._file(MANIFEST, "application/manifest+json; charset=utf-8")
         if path == "/healthz":
             return self._send({"ok": True, "mode": "hosted-demo", "data": "synthetic-only"})
+        if path == "/api/runs":
+            return self._send(list_runs())
         if path == "/api/meta":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             if run is None:
                 return self._send({"run": None})
             return self._send(_meta(run))
         if path == "/api/audit":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             if run is None:
                 return self._send({"offset": 0, "total": 0, "records": [], "stats": {}})
             run.tailer.poll()
@@ -365,18 +695,18 @@ class Handler(BaseHTTPRequestHandler):
                 "running": run.running(),
             })
         if path == "/api/status":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             return self._send(run.status() if run else None)
         if path == "/api/handoff":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             return self._send({"run": run.id if run else None,
                                "text": run.read_text("handoff.md") if run else None})
         if path == "/api/gaps":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             return self._send({"run": run.id if run else None,
                                "text": run.read_text("gaps.md") if run else None})
         if path == "/api/log":
-            run = _resolve(q.get("run"))
+            run = _resolve_or_load(q.get("run"))
             return self._send({"log": run.log_tail() if run else ""})
         if path == "/api/scorecard":
             return self._send(run_scorecard())
@@ -403,6 +733,9 @@ class Handler(BaseHTTPRequestHandler):
             info = kill_run(q.get("run") or payload.get("run"))
             if info is None:
                 return self._send({"error": "no run"}, 404)
+            if info.get("error"):
+                # A completed run read from disk: named, but nothing was written.
+                return self._send(info, 409)
             return self._send(info)
         if path == "/api/scorecard":
             return self._send(run_scorecard())

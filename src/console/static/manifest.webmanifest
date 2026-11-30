@@ -1,0 +1,13 @@
+{
+  "name": "Shift Buddy Console",
+  "short_name": "Shift Buddy",
+  "description": "A local viewer over the real handover pipeline: every counter comes from the run's own audit trail.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "categories": ["medical", "productivity"],
+  "lang": "en"
+}
