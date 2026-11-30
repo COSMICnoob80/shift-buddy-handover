@@ -13,7 +13,8 @@ crossed-out doses, a phone number, an action written in the margin.
 *Voice:* "This is the most dangerous document in a hospital. It's also a scrap of paper."
 
 **0:08–0:18 — The trigger.**
-Drag three photos into `inbox/`. Terminal shows `watching inbox/` — the agent starts **without
+Drop three text/printed pages into `inbox/`; photographed handwriting is refused by design.
+Terminal shows `watching inbox/` — the agent starts **without
 a button press**. Clock starts in the corner: `00:00`.
 
 **0:18–0:40 — Unattended work, sped 2×, no cuts.**

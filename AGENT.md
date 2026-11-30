@@ -28,4 +28,4 @@ sync. It drafts a handoff for a human to read and stops.
 
 ## Trace
 Every run leaves `audit.jsonl` (input hashes, model, per-field confidence, refusals,
-kill-switch events) plus `summary.json`. Judge-replayable from the trace alone.
+kill-switch events) plus `summary.json`. Judge-replayable with the committed fixtures.

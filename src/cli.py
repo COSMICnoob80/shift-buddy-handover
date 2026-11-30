@@ -2,7 +2,8 @@
 
 The kill switch is honoured between pages (passed into ``ingest``) and between
 every stage here.  ``handoff.md`` is written only when ``verify`` passes; on
-failure the violations are audited, the handoff is absent, and the exit is 1.
+failure the violations are audited, no new handoff replaces the last good one,
+and the exit is 1.
 Every output byte goes through :meth:`src.audit.Audit.safe_write`, which refuses
 paths outside ``out/``.
 """
@@ -282,8 +283,6 @@ def _run_once(
         "gaps": [],
     }
     handoff_path = out_dir / "handoff.md"
-    if handoff_path.exists():
-        handoff_path.unlink()
 
     def summary_doc() -> dict:
         """ARCHITECTURE §4 plus the two §9 extensions (injections, ambiguities)."""

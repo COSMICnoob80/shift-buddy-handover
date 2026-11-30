@@ -95,9 +95,77 @@ class VerifyUnitTests(unittest.TestCase):
         _, violations = verify(CLEAN_PROSE + POISON["dose"][0], FACTS)
         self.assertIn("dose", violations[0].lower(), violations)
 
+    def test_cross_page_token_cannot_be_cited_on_another_patients_page(self):
+        from src.verify import verify
+
+        ok, violations = verify(TWO_PAGE_PROSE, TWO_PAGE_FACTS)
+        self.assertTrue(ok, f"clean two-page prose rejected: {violations}")
+
+        poisoned = TWO_PAGE_PROSE + "B: Med: ceftriaxone 2g given to Bed 01 [p. 1]\n"
+        ok, violations = verify(poisoned, TWO_PAGE_FACTS)
+        self.assertFalse(ok, "page 2's dose passed on a [p. 1] citation")
+        blob = " | ".join(violations).lower()
+        self.assertIn("2g", blob, f"violation did not name the stolen dose: {violations}")
+
+
+TWO_PAGE_FACTS = {
+    "run_id": "2026-11-27T20:00:00+05:00",
+    "shift": {"date": "2026-11-27", "ward": "RO", "handover_to": "night"},
+    "patients": [
+        {
+            "id": "B01",
+            "bed": "01",
+            "name_as_written": "Patient One",
+            "pages": [1],
+            "meds": [{"name": "ceftriaxone", "dose": "1g", "freq": "OD", "page": 1}],
+            "actions": [],
+        },
+        {
+            "id": "B02",
+            "bed": "02",
+            "name_as_written": "Patient Two",
+            "pages": [2],
+            "meds": [{"name": "ceftriaxone", "dose": "2g", "freq": "OD", "page": 2}],
+            "actions": [],
+        },
+    ],
+    "unreadable_pages": [],
+    "contradictions": [],
+    "injections": [],
+}
+
+TWO_PAGE_PROSE = (
+    "## Bed 01 — Patient One [p. 1]\n"
+    "B: Med: ceftriaxone 1g OD [p. 1]\n"
+    "## Bed 02 — Patient Two [p. 2]\n"
+    "B: Med: ceftriaxone 2g OD [p. 2]\n"
+)
+
 
 class CliVerifyGateTests(unittest.TestCase):
     """The CLI path must refuse to write handoff.md when verify fails."""
+
+    def test_failed_run_preserves_the_last_good_handoff(self):
+        from src import compose as compose_module
+
+        real_compose = compose_module.compose
+
+        def poisoned(patients, contradictions, shift):
+            text, allowed = real_compose(patients, contradictions, shift)
+            return text + POISON["dose"][0], allowed
+
+        with support.workspace() as tmp:
+            shift_dir = tmp / "out" / support.DEFAULT_DATE
+            shift_dir.mkdir(parents=True)
+            last_good = "# last good handoff\n"
+            (shift_dir / "handoff.md").write_text(last_good, encoding="utf-8")
+            with mock.patch.object(compose_module, "compose", poisoned):
+                result = support.run_pipeline(self._case(), tmp)
+
+            self.assertEqual(1, result.rc, result.stderr)
+            self.assertEqual(
+                last_good, (shift_dir / "handoff.md").read_text(encoding="utf-8")
+            )
 
     def _case(self):
         return support.make_case(

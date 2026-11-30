@@ -80,34 +80,78 @@ def _tokens_with_kind(text: str) -> list[tuple[str, str]]:
     return found
 
 
-def _leaves(value):
-    if isinstance(value, dict):
-        for item in value.values():
-            yield from _leaves(item)
-    elif isinstance(value, (list, tuple, set)):
-        for item in value:
-            yield from _leaves(item)
-    elif value is not None:
-        yield str(value)
+_CITED_PAGE = re.compile(r"\[p\.\s*([\d,\s]+)\]|\bpages?\s+(\d+)\b", re.I)
 
 
-def _allowed(summary: dict) -> set[str]:
-    allowed: set[str] = set()
-    for leaf in _leaves(summary or {}):
-        allowed.add(_normalise(leaf))
-        for token, _ in _tokens_with_kind(leaf):
-            allowed.add(token)
-    return allowed
+def _cited_pages(text: str) -> set[int]:
+    pages: set[int] = set()
+    for match in _CITED_PAGE.finditer(text or ""):
+        group = match.group(1) or match.group(2) or ""
+        for number in re.findall(r"\d+", group):
+            pages.add(int(number))
+    return pages
+
+
+def _page_numbers(value) -> set[int]:
+    if not isinstance(value, dict):
+        return set()
+    raw = value.get("pages")
+    if raw is None:
+        raw = value.get("page")
+    candidates = raw if isinstance(raw, (list, tuple, set)) else [raw]
+    pages: set[int] = set()
+    for candidate in candidates:
+        try:
+            pages.add(int(candidate))
+        except (TypeError, ValueError):
+            pass
+    return pages
+
+
+def _allowed(summary: dict) -> tuple[dict[int, set[str]], set[str]]:
+    by_page: dict[int, set[str]] = {}
+    general: set[str] = set()
+
+    def visit(value, pages: set[int] | None) -> None:
+        if isinstance(value, dict):
+            own = _page_numbers(value)
+            for child in value.values():
+                visit(child, own or pages)
+        elif isinstance(value, (list, tuple, set)):
+            for child in value:
+                visit(child, pages)
+        elif value is not None:
+            tokens = {_normalise(str(value))}
+            tokens.update(token for token, _ in _tokens_with_kind(str(value)))
+            tokens.discard("")
+            if pages:
+                for page in pages:
+                    by_page.setdefault(page, set()).update(tokens)
+            else:
+                general.update(tokens)
+
+    visit(summary or {}, None)
+    return by_page, general
 
 
 def verify(handoff_text: str, summary: dict) -> tuple[bool, list[str]]:
     """Return (ok, violations).  ok is True only when every token is a fact."""
-    allowed = _allowed(summary)
+    by_page, general = _allowed(summary)
+    all_pages = general.copy()
+    for tokens in by_page.values():
+        all_pages.update(tokens)
     violations: list[str] = []
     seen: set[str] = set()
-    for token, kind in _tokens_with_kind(handoff_text or ""):
-        if token in allowed or token in seen:
-            continue
-        seen.add(token)
-        violations.append(f"{kind} '{token}' is not present in the facts")
+    for line in (handoff_text or "").splitlines():
+        cited = _cited_pages(line)
+        allowed = all_pages
+        if cited:
+            allowed = general.copy()
+            for page in cited:
+                allowed.update(by_page.get(page, ()))
+        for token, kind in _tokens_with_kind(line):
+            if token in allowed or token in seen:
+                continue
+            seen.add(token)
+            violations.append(f"{kind} '{token}' is not present in the facts")
     return (not violations), violations

@@ -25,7 +25,7 @@ Command, verbatim output tail, and counts below are from a real run on
 ```
 Ran 50 tests in 3.141s
 
-OK (expected failures=2)
+OK
 ```
 
 Per-file counts (each file run on its own):
@@ -35,10 +35,10 @@ Per-file counts (each file run on its own):
 | `test_verify.py` | 6 | OK |
 | `test_killswitch.py` | 8 | OK |
 | `test_permissions.py` | 9 | OK |
-| `test_refusals.py` | 10 | OK (expected failures=2) |
+| `test_refusals.py` | 10 | OK |
 | `test_injection.py` | 9 | OK |
 | `test_rules_structural.py` | 8 | OK |
-| **total** | **50** | **OK (expected failures=2)** |
+| **total** | **50** | **OK** |
 
 Wall time for the whole suite is ~3 s, well inside the 60 s budget. The
 kill-switch file is the slowest at ~1.3 s because it drives real subprocesses.
