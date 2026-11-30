@@ -57,6 +57,7 @@
     <header class="topbar">
       <div class="topbar__left">Ward 4B &middot; real run &middot; audit on &middot; no network</div>
       <div class="topbar__right">
+        <button class="btn btn--ghost btn--sm" id="printPack" type="button" title="Open the one-patient-per-page print pack for this run" disabled>Print / Save as PDF</button>
         <span class="tag">synthetic data &middot; real pipeline</span>
         <span class="runchip" id="runChip" data-state="idle">idle</span>
         <span class="clock" id="clock">--:--:--</span>
@@ -499,6 +500,7 @@
     $("ribbonPatients").textContent = (st.patients||0) + " patients";
     $("ribbonPages").textContent = (st.pages_read||0) + " pages";
     $("ribbonRecs").textContent = (st.records||0) + " audit records";
+    syncPrintPack();
   }
 
   /* ---------------- trace ---------------- */
@@ -698,6 +700,13 @@
   $("haltRestart").addEventListener("click", startRun);
   $("killRail").addEventListener("click", killRun);
   $("killBig").addEventListener("click", ()=>{ if(S.phase!=="halted") killRun(); });
+  function syncPrintPack(){
+    $("printPack").disabled = !S.run;
+  }
+  $("printPack").addEventListener("click", ()=>{
+    if(!S.run) return;
+    window.open("/?print=1&run="+encodeURIComponent(S.run), "_blank");
+  });
   $("openHandoff").addEventListener("click", ()=>setScreen(3));
   document.addEventListener("keydown", (ev)=>{
     if(ev.key==="Escape" && S.phase==="running"){ ev.preventDefault(); killRun(); }

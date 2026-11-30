@@ -48,6 +48,7 @@ import threading
 import urllib.error
 import urllib.request
 from datetime import datetime
+from html import escape as _esc
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -522,6 +523,451 @@ def _meta(run: "Run | DiskRun") -> dict:
     }
 
 
+_PRINT_CITE_RE = re.compile(r"\[p\.\s*([\d,\s]+)\]")
+_PRINT_BED_RE = re.compile(r"\bBED\s+0*(\d+)\b", re.I)
+_PRINT_HEAD_RE = re.compile(
+    r"^Bed\s+(\d+)\s+[—-]\s*(.+?)\s+\[p\.\s*([\d,\s]+)\]\s*$", re.I
+)
+_PRINT_PAGE_RE = re.compile(r"\bpages?\s+([\d,\s]+)", re.I)
+
+_PRINT_CSS = """
+:root{--paper:#FAFAF8;--ink:#1A1A1A;--mut:#8A8A8A;--rule:#D8D8D8;--peach:#FCEADF;--burnt:#C0562A}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EDEDE9;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:10.5px;line-height:1.5}
+.toolbar{max-width:210mm;margin:0 auto;padding:14px 4px;display:flex;align-items:center;justify-content:space-between;color:#555;font-size:11px;letter-spacing:.04em}
+.toolbar strong{font-weight:600;color:var(--ink)}
+.toolbar button{font:inherit;padding:6px 12px;background:var(--ink);color:#fff;border:1px solid var(--ink);border-radius:3px;cursor:pointer}
+.sheet{width:210mm;min-height:297mm;margin:0 auto 16px;padding:14mm;background:var(--paper);border:1px solid var(--rule);display:grid;grid-template-columns:30% 70%;column-gap:9mm;page-break-after:always;break-after:page}
+.sheet:last-child{page-break-after:auto;break-after:auto}
+.side{border-right:1px solid var(--rule);padding-right:7mm;min-width:0}
+.display{border-bottom:1px solid var(--rule);padding-bottom:12px;margin-bottom:18px}
+.display .bed{font-family:Georgia,"Times New Roman",serif;font-size:44px;line-height:1;letter-spacing:-.04em}
+.display .ward{font-family:Georgia,"Times New Roman",serif;font-size:13px;margin-top:8px}
+.display .sub{color:var(--mut);font-size:8px;letter-spacing:.16em;text-transform:uppercase;margin-top:5px}
+.sideblock{margin:0 0 16px}
+.sideblock h3{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--mut);font-weight:600;border-bottom:1px solid var(--rule);padding-bottom:5px;margin:0 0 7px}
+.sideblock ul{list-style:none;margin:0;padding:0}
+.sideblock li{margin:0 0 4px;line-height:1.45}
+.sideblock li.muted,.empty{color:var(--mut);font-style:italic}
+.chiprow{display:flex;flex-wrap:wrap;gap:5px}
+.chip{display:inline-block;border:1px solid var(--mut);border-radius:3px;padding:4px;font-size:8px;line-height:1;letter-spacing:.1em;text-transform:uppercase}
+.chip--warn{border-color:var(--burnt);color:var(--burnt)}
+.main{min-width:0;display:flex;flex-direction:column}
+.sheethead{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--rule);padding-bottom:8px;margin-bottom:16px;color:var(--mut);font-size:9px;letter-spacing:.14em;text-transform:uppercase}
+.folio{white-space:nowrap}
+.ptitle h2{font-family:Georgia,"Times New Roman",serif;font-size:24px;font-weight:400;letter-spacing:-.02em;margin:0 0 4px}
+.kicker{color:var(--mut);font-size:9px;letter-spacing:.16em;text-transform:uppercase;margin-bottom:18px}
+.sbar{margin:0 0 14px;break-inside:avoid}
+.sbar h3{font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;border-bottom:2px solid var(--ink);padding-bottom:5px;margin:0 0 7px}
+.row{margin:0 0 4px;padding-left:8px;border-left:1px solid var(--rule);break-inside:avoid}
+.row b{font-weight:650}
+.row i{color:#4A4A4A;font-style:italic}
+.cite{color:var(--mut);font-size:8px;margin-left:5px;white-space:nowrap}
+.callout{background:var(--peach);border-left:3px solid var(--burnt);padding:9px 11px;margin:12px 0;break-inside:avoid}
+.callout h3{font-size:9px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;margin:0 0 6px;color:var(--burnt)}
+.callout ul{margin:0;padding-left:14px}
+.callout li{margin:0 0 3px}
+.refusal{color:var(--ink);font-family:Georgia,"Times New Roman",serif;font-size:13px;line-height:1.55}
+.sheetfoot{border-top:1px solid var(--rule);padding-top:8px;margin-top:auto;display:flex;justify-content:space-between;gap:12px;color:var(--mut);font-size:8px;letter-spacing:.1em;text-transform:uppercase}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body{background:#fff !important}
+  .no-print{display:none !important}
+  .sheet{width:auto;min-height:0;margin:0;padding:0;border:0;box-shadow:none;page-break-after:always;break-after:page}
+  .sheet:last-child{page-break-after:auto;break-after:auto}
+  body,.sheet,.sheet *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+"""
+
+
+def _print_key(value) -> str:
+    text = str(value or "").strip()
+    m = re.match(r"0*(\d+)$", text)
+    return str(int(m.group(1))) if m else text.lower()
+
+
+def _print_pages(raw) -> list[int]:
+    return [int(n) for n in re.findall(r"\d+", str(raw or ""))]
+
+
+def _print_clean(raw) -> tuple[str, list[int]]:
+    text = str(raw or "").strip()
+    pages: list[int] = []
+    for match in _PRINT_CITE_RE.finditer(text):
+        for page in re.findall(r"\d+", match.group(1)):
+            if page not in pages:
+                pages.append(page)
+    text = re.sub(r"\s{2,}", " ", _PRINT_CITE_RE.sub(" ", text)).strip()
+    return text, pages
+
+
+def _print_unique(items) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            out.append(text)
+    return out
+
+
+def _print_line_pages(line) -> set[int]:
+    match = _PRINT_PAGE_RE.search(str(line or ""))
+    return set(_print_pages(match.group(1))) if match else set()
+
+
+def _print_has_bed(line, bed, name) -> bool:
+    match = _PRINT_BED_RE.search(str(line or ""))
+    if match and _print_key(match.group(1)) == _print_key(bed):
+        return True
+    return bool(name and str(name).lower() in str(line).lower())
+
+
+def _print_chip(label: str, warn: bool = False) -> str:
+    cls = "chip chip--warn" if warn else "chip"
+    return '<span class="' + cls + '">' + _esc(label) + "</span>"
+
+
+def _print_cite(pages) -> str:
+    if not pages:
+        return ""
+    return ('<span class="cite">src ' + _esc(", ".join("p." + str(p) for p in pages))
+            + "</span>")
+
+
+def _print_rows(lines) -> str:
+    out: list[str] = []
+    for raw in lines or []:
+        text, pages = _print_clean(raw)
+        if not text:
+            continue
+        chunks = [part.strip() for part in text.split(";") if part.strip()] or [text]
+        for chunk in chunks:
+            title, detail = chunk, ""
+            dash = re.match(r"^(.{1,90}?)\s+[—–-]\s+(.+)$", chunk)
+            if dash:
+                title, detail = dash.group(1), dash.group(2)
+            elif ":" in chunk and chunk.index(":") <= 36:
+                title, detail = chunk.split(":", 1)
+            title, detail = title.strip(), detail.strip()
+            out.append(
+                '<div class="row"><b>' + _esc(title) + "</b>"
+                + ("<i> — " + _esc(detail) + "</i>" if detail else "")
+                + _print_cite(pages) + "</div>"
+            )
+    return "".join(out) or '<p class="empty">Not documented.</p>'
+
+
+def _print_sbar(label: str, lines) -> str:
+    return ('<section class="sbar"><h3>' + _esc(label) + "</h3>"
+            + _print_rows(lines) + "</section>")
+
+
+def _parse_print_handoff(text: str | None) -> dict:
+    title = ""
+    sections: dict[str, dict] = {}
+    actions: list[str] = []
+    current: dict | None = None
+    mode = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("# "):
+            title = line[2:].strip()
+            continue
+        if line.startswith("## "):
+            head = line[3:].strip()
+            if head.lower().startswith("actions this shift"):
+                mode, current = "actions", None
+                continue
+            mode = "patient"
+            match = _PRINT_HEAD_RE.match(head)
+            if match:
+                current = {
+                    "bed": match.group(1), "name": match.group(2).strip(),
+                    "pages": _print_pages(match.group(3)),
+                    "s": [], "issues": [], "meds": [], "a": [], "r": [],
+                }
+                sections.setdefault(_print_key(match.group(1)), current)
+            else:
+                current = {
+                    "bed": "", "name": head, "pages": [],
+                    "s": [], "issues": [], "meds": [], "a": [], "r": [],
+                }
+                sections.setdefault(_print_key(head), current)
+            continue
+        if mode == "actions":
+            if line.startswith("- "):
+                actions.append(line[2:].strip())
+            continue
+        if current is None:
+            continue
+        for prefix, field in (("S: ", "s"), ("B: Issues:", "issues"),
+                              ("B: Meds:", "meds"), ("B: Med:", "meds"),
+                              ("A: ", "a"), ("R: ", "r")):
+            if line.startswith(prefix):
+                current[field].append(line[len(prefix):].strip())
+                break
+    return {"title": title, "sections": sections, "actions": actions}
+
+
+def _parse_print_gaps(text: str | None) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    current = "Other"
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("## "):
+            current = line[3:].strip()
+            sections.setdefault(current, [])
+            continue
+        if line.startswith("# ") or line == "- none":
+            continue
+        if line.startswith("- "):
+            sections.setdefault(current, []).append(line[2:].strip())
+        elif sections.get(current):
+            sections[current][-1] += " " + line
+    return sections
+
+
+def _print_sheet_data(rec: dict, sec: dict | None, parsed: dict,
+                      gaps: dict[str, list[str]], records: list[dict],
+                      run_end: dict | None, shift: dict, run_id: str) -> dict:
+    sec = sec or {}
+    bed = str(rec.get("bed") or sec.get("bed") or "—")
+    name = str(rec.get("name_as_written") or sec.get("name") or "name not read")
+    raw_pages = rec.get("pages") or sec.get("pages") or []
+    pages = [int(p) for p in raw_pages if str(p).isdigit()]
+    page_set = set(pages)
+    confidence = None
+    if isinstance(rec.get("confidence"), dict):
+        confidence = rec["confidence"].get("overall")
+
+    missing: list[str] = []
+    refused_gaps: list[str] = []
+    assisted: list[str] = []
+    contradictions: list[str] = []
+    unusual: list[str] = []
+    unreadable: list[str] = []
+    for section, lines in gaps.items():
+        low = section.lower()
+        for line in lines:
+            bed_hit = _print_has_bed(line, bed, name)
+            page_hit = bool(_print_line_pages(line) & page_set)
+            if "missing mandatory" in low:
+                if bed_hit:
+                    missing.append(line)
+            elif "refus" in low:
+                if bed_hit:
+                    refused_gaps.append(line)
+            elif "assisted" in low:
+                if bed_hit or page_hit:
+                    assisted.append(line)
+            elif "contradiction" in low:
+                if page_hit:
+                    contradictions.append(line)
+            elif "unusual" in low:
+                if page_hit:
+                    unusual.append(line)
+            elif "unreadable" in low:
+                if page_hit:
+                    unreadable.append(line)
+
+    refusals = _print_unique([str(x) for x in (rec.get("refusals") or [])] + refused_gaps)
+    ambiguities = _print_unique(str(x) for x in (rec.get("ambiguities") or []))
+    for record in records:
+        if record.get("kind") == "assisted_read" and record.get("page") in page_set:
+            assisted.append("page " + str(record["page"]) + " · assisted read awaiting confirmation")
+    assisted = _print_unique(assisted)
+
+    allergies: list[str] = []
+    covering: list[str] = []
+    for line in missing:
+        if "allerg" in line.lower():
+            allergies.append(line)
+        if "cover" in line.lower():
+            covering.append(line)
+    for raw in sec.get("issues", []):
+        text, _ = _print_clean(raw)
+        for chunk in text.split(";"):
+            clause = chunk.strip()
+            if "allerg" in clause.lower() and "not recorded" not in clause.lower():
+                allergies.append(clause)
+            if "cover" in clause.lower() and "not named" not in clause.lower():
+                covering.append(clause)
+
+    over_actions = []
+    for action in parsed.get("actions", []):
+        match = _PRINT_BED_RE.search(action)
+        if match and _print_key(match.group(1)) == _print_key(bed):
+            over_actions.append(action)
+
+    chips: list[str] = []
+    if run_end and run_end.get("verify_ok") is True:
+        chips.append(_print_chip("verify ok"))
+    if refusals:
+        chips.append(_print_chip("refused", True))
+    if assisted:
+        chips.append(_print_chip("assisted read"))
+    if contradictions:
+        chips.append(_print_chip("contradiction", True))
+    if unusual:
+        chips.append(_print_chip("unusual text"))
+    flags: list[str] = []
+    if confidence is not None:
+        flags.append("read confidence " + str(confidence))
+    if ambiguities:
+        flags.append(str(len(ambiguities)) + " ambiguity / ambiguities recorded")
+    if unusual:
+        flags.append("unusual text quoted verbatim, not acted on")
+
+    return {
+        "bed": bed, "name": name, "mrn": str(rec.get("mrn") or "—"),
+        "patient_id": str(rec.get("patient_id") or "—"), "pages": pages,
+        "confidence": confidence, "section": sec, "shift": shift,
+        "missing": _print_unique(missing), "refusals": refusals,
+        "unreadable": _print_unique(unreadable), "contradictions": _print_unique(contradictions),
+        "assisted": assisted, "unusual": _print_unique(unusual),
+        "allergies": _print_unique(allergies), "covering": _print_unique(covering),
+        "flags": flags, "over_actions": over_actions, "chips": chips,
+        "run": run_id,
+    }
+
+
+def _print_side_block(label: str, items, empty: str = "Not recorded in this run.") -> str:
+    lis = "".join("<li>" + _esc(item) + "</li>" for item in items)
+    lis = lis or '<li class="muted">' + _esc(empty) + "</li>"
+    return ('<div class="sideblock"><h3>' + _esc(label) + "</h3><ul>"
+            + lis + "</ul></div>")
+
+
+def _print_render_sheet(data: dict, index: int, total: int) -> str:
+    shift = data["shift"] or {}
+    ward = str(shift.get("ward") or "—")
+    date = str(shift.get("date") or "—")
+    to = str(shift.get("handover_to") or "—")
+    header = (ward + " · " + date + " · HANDOVER TO " + to).upper()
+    sections = _print_unique([
+        "MRN " + data["mrn"], "Patient id " + data["patient_id"],
+        "Bed " + data["bed"],
+        "Source pages " + (", ".join("p." + str(p) for p in data["pages"]) or "none"),
+    ])
+    side = ('<aside class="side"><div class="display"><div class="bed">'
+            + _esc(data["bed"]) + '</div><div class="ward">WARD ' + _esc(ward)
+            + '</div><div class="sub">' + _esc(data["name"]) + "</div></div>"
+            + _print_side_block("IDENTIFICATION", sections)
+            + _print_side_block("ALLERGIES", data["allergies"])
+            + _print_side_block("COVERING", data["covering"])
+            + '<div class="sideblock"><h3>FLAGS</h3><div class="chiprow">'
+            + ("".join(data["chips"]) or '<span class="muted">none recorded</span>')
+            + "</div></div>"
+            + _print_side_block("READ NOTES", data["flags"], "none recorded")
+            + "</aside>")
+
+    sec = data["section"]
+    if sec:
+        main = (_print_sbar("S · SITUATION", sec.get("s", []))
+                + _print_sbar("B · BACKGROUND / ISSUES", sec.get("issues", []))
+                + _print_sbar("B · MEDICATIONS", sec.get("meds", []))
+                + _print_sbar("A · ASSESSMENT", sec.get("a", []))
+                + _print_sbar("R · RECOMMENDATION", sec.get("r", [])))
+        if data["over_actions"]:
+            main += _print_sbar("O · OVER TO ON-CALL", data["over_actions"])
+    else:
+        main = ('<section class="sbar"><h3>NO HANDOVER COMPOSED</h3>'
+                '<p class="refusal">No patient content was composed for this sheet. '
+                'The reason is recorded below, in the same design as the rest of the pack. '
+                'Nothing was filled in.</p></section>')
+
+    gaps = _print_unique(data["missing"] + data["refusals"] + data["unreadable"]
+                         + data["contradictions"] + data["assisted"])
+    if not gaps:
+        gaps = ["No gaps recorded for this patient in this run."]
+    callout = ('<aside class="callout"><h3>GAPS / HUMAN CONFIRMATION REQUIRED</h3><ul>'
+               + "".join("<li>" + _esc(item) + "</li>" for item in gaps) + "</ul></aside>")
+
+    return ('<article class="sheet" data-patient="Bed ' + _esc(data["bed"])
+            + '" data-bed="' + _esc(_print_key(data["bed"])) + '">'
+            + '<header class="sheethead"><span>' + _esc(header)
+            + '</span><span class="folio">' + str(index).zfill(2) + " / "
+            + str(total).zfill(2) + "</span></header>"
+            + side + '<div class="main"><div class="ptitle"><h2>'
+            + _esc(data["name"]) + '</h2><div class="kicker">SBAR HANDOVER · BED '
+            + _esc(data["bed"]) + "</div></div>" + main + callout
+            + '<footer class="sheetfoot"><span>Shift Buddy · draft, not a medical record'
+            + '</span><span>verify against source notes · run ' + _esc(data["run"])
+            + "</span></footer></div></article>")
+
+
+def _print_html(run_id: str | None = None) -> str:
+    run = _resolve_or_load(run_id)
+    if run is None:
+        sheets = [_print_render_sheet(_print_sheet_data(
+            {"bed": "—", "name": "No run selected", "pages": []}, None,
+            {"sections": {}, "actions": []}, {}, [], None, {}, "none"), 1, 1)]
+        title = "No run"
+        run_label = "none"
+    else:
+        run.tailer.poll()
+        records = run.tailer.records
+        handoff = run.read_text("handoff.md")
+        gaps_text = run.read_text("gaps.md")
+        parsed = _parse_print_handoff(handoff)
+        gaps = _parse_print_gaps(gaps_text)
+        shift: dict = {}
+        run_end: dict | None = None
+        for record in records:
+            if record.get("kind") in ("run_begin", "run_start") and record.get("shift"):
+                shift = record["shift"]
+            if record.get("kind") == "run_end":
+                run_end = record
+        sheets_data: list[dict] = []
+        used: set[str] = set()
+        for record in records:
+            if record.get("kind") != "patient":
+                continue
+            bed_key = _print_key(record.get("bed"))
+            used.add(bed_key)
+            sheets_data.append(_print_sheet_data(
+                record, parsed["sections"].get(bed_key), parsed, gaps,
+                records, run_end, shift, run.id))
+        for bed_key, section in parsed["sections"].items():
+            if bed_key not in used:
+                sheets_data.append(_print_sheet_data(
+                    {}, section, parsed, gaps, records, run_end, shift, run.id))
+        if not sheets_data:
+            reasons: list[str] = []
+            for section, lines in gaps.items():
+                if any(word in section.lower() for word in ("refus", "unreadable")):
+                    reasons.extend(lines)
+            reasons = reasons or ["No patient sections were composed for this run; nothing was filled in."]
+            sheets_data.append(_print_sheet_data(
+                {"bed": "—", "name": "No patients composed", "pages": [], "refusals": reasons},
+                None, parsed, gaps, records, run_end, shift, run.id))
+        sheets = [_print_render_sheet(item, i + 1, len(sheets_data))
+                  for i, item in enumerate(sheets_data)]
+        title = parsed["title"] or "Handover"
+        run_label = run.id
+
+    document = (
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>" + _esc(title) + " — patient pack</title><style>" + _PRINT_CSS
+        + "</style></head><body>"
+        + '<div class="no-print toolbar"><span><strong>Shift Buddy · patient pack</strong> · '
+        + str(len(sheets)) + " patient page(s) · run " + _esc(run_label)
+        + '</span><button id="packPrint" type="button">Print / Save as PDF</button></div>'
+        + "".join(sheets)
+        + '<script>document.getElementById("packPrint").addEventListener("click",'
+        + 'function(){window.print();});</script></body></html>'
+    )
+    return document
+
+
 def start_run(pad: int | None = None) -> Run:
     global _current
     with _lock:
@@ -984,6 +1430,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path, q = self._query()
         if path in ("/", "/index.html"):
+            if q.get("print") == "1":
+                return self._send(_print_html(q.get("run")).encode("utf-8"),
+                                  200, "text/html; charset=utf-8")
             return self._file("page.html", "text/html; charset=utf-8")
         if path == "/console.css":
             return self._file("console.css", "text/css; charset=utf-8")

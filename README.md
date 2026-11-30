@@ -84,6 +84,8 @@ modes (SBAR and Ward). The port is configurable with `--port` (default **8777**)
 the inbox page count for a run long enough to interrupt. Standard library only; binds localhost
 by default.
 
+Save as PDF prints one patient per page.
+
 **Hosted demo:** [`DEPLOY.md`](DEPLOY.md) — a one-click Render plain Web Service (six fields,
 Free instance, no keys). A hosted instance contains **zero real patient data**: the text lane
 there runs synthetic fixtures only, the assisted lane stays off, and the real product never
