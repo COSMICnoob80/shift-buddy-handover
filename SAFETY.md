@@ -15,6 +15,8 @@ that proves it (tests land in `tests/` during the window).
 - **Permissions**: process may read `inbox/` + model dir, write `out/` + audit only; every
   other write and any egress denied. Tests: out-of-scope write denied; network egress 0 bytes.
 
+The unattended agent pipeline has zero network egress; the console has a separate opt-in assisted-read lane (human-pressed, BYOK key from the browser, identity lines redacted before sending) that is not part of the agent run.
+
 ## Kill switch
 `STOP` file in the working directory (path in `.env`) or SIGTERM: finish the current file
 atomically, cancel pending work, write the audit record, exit ≤ 2 seconds. Demonstrated on
@@ -37,6 +39,8 @@ A human can reconstruct and replay any run from it alone.
 
 The **unattended path remains 100% local**: no network egress, enforced by the permission
 test (network egress 0 bytes). Assisted mode is a separate, human-initiated lane:
+
+The unattended agent pipeline has zero network egress; the console has a separate opt-in assisted-read lane (human-pressed, BYOK key from the browser, identity lines redacted before sending) that is not part of the agent run.
 
 - A refused page surfaces in the gap list with its crop beside the flag.
 - **Identity stays local:** BED / MRN / printed name are read locally from the printed

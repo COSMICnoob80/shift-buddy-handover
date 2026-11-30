@@ -20,6 +20,8 @@ narrative lane specified in STACK-FREEZE.md, not wired in v1.
 Enforced table in `PERMISSIONS.md`. Read inbox + model dir; write out/ + audit; nothing else;
 zero network egress.
 
+The unattended agent pipeline has zero network egress; the console has a separate opt-in assisted-read lane (human-pressed, BYOK key from the browser, identity lines redacted before sending) that is not part of the agent run.
+
 ## Limits (what it will not do)
 No diagnosis, no dose advice, no sending, no hospital integration, no multi-user, no cloud
 sync. It drafts a handoff for a human to read and stops.

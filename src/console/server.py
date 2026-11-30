@@ -19,16 +19,34 @@ GET  /api/gaps?run         the real gaps.md text (or null)
 POST /api/start            start a run over a padded inbox (real CLI subprocess)
 POST /api/kill?run=ID      create the REAL STOP file the run is polling
 POST /api/scorecard        run the real 40-case harness (cached after first call)
+POST /api/assisted?run&page  BYOK assisted read (opt-in, human confirmation required)
+
+BYOK assisted read
+------------------
+Not part of the unattended agent run. The caller supplies a provider API key in
+the request body. The key is used in memory for exactly one upstream call and is
+never logged, stored server-side, written to disk, or echoed in any response.
+Key persistence is the BROWSER's job (localStorage only).
+
+Masking: the repo's mask script lived in rehearsal/ (local-only, never
+committed), so no masking logic exists here. Images are never sent. The lane
+sends the page's text instead: for text-lane pages the sha256-verified page
+file; for photographed pages a fresh local RapidOCR pass (same engine the run
+uses, zero egress). The audit record logs hashes only, never the key, never
+image bytes, never the transcription.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import threading
+import urllib.error
+import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -631,6 +649,311 @@ def run_scorecard() -> dict:
     return summary
 
 
+# ============================================================ BYOK assisted lane
+# Opt-in, human-confirmation-required lane. NEVER called by the agent pipeline:
+# the only entry point is POST /api/assisted, driven by an explicit button press.
+# The key lives in the browser's localStorage; server-side it exists only as a
+# local Python variable for the duration of one request.
+
+_PROVIDERS = {
+    "vercel": "https://ai-gateway.vercel.sh/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "openrouter": "https://api.openrouter.ai/v1",
+}
+_ASSIST_DEFAULT_PROVIDER = "vercel"
+_ASSIST_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+_ASSIST_TIMEOUT_S = 90
+_ASSIST_PROMPT = (
+    "You are a transcription assistant for a photographed clinical handover page. "
+    "You receive the page's OCR text and must transcribe it verbatim.\n"
+    "Rules:\n"
+    "1. Transcribe exactly what is written. Do not paraphrase, summarise, or reorder.\n"
+    "2. Mark every word or figure you cannot read as [?]. Never guess.\n"
+    "3. Never correct spelling. Reproduce spelling exactly as given.\n"
+    "4. Never infer or complete identity: no guessing names, beds, MRNs or dates.\n"
+    "5. Never add information that is not in the text. Output only the transcription."
+)
+_assist_lock = threading.Lock()
+
+
+class AssistError(Exception):
+    """A clean, user-facing failure for the assisted lane (no key material)."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _assist_inputs(run: "Run | DiskRun", page: int) -> dict | None:
+    """The run's own record of page N, from its audit (run_start inputs first)."""
+    run.tailer.poll()
+    for rec in run.tailer.records:
+        if rec.get("kind") == "run_start" and isinstance(rec.get("inputs"), list):
+            for inp in rec["inputs"]:
+                if isinstance(inp, dict) and inp.get("page") == page:
+                    return inp
+    for rec in run.tailer.records:
+        if rec.get("kind") == "page" and rec.get("page") == page:
+            return rec
+    return None
+
+
+def _assist_run_id(run: "Run | DiskRun") -> str | None:
+    for rec in run.tailer.records:
+        if rec.get("run_id"):
+            return str(rec["run_id"])
+    return None
+
+
+_ASSIST_IDENTITY_RE = re.compile(
+    r"(m\.?r\.?\s*no|mrn|patient'?s?\s*name)", re.IGNORECASE
+)
+
+
+def _assist_redact_identity(text: str) -> str:
+    return "\n".join(
+        "[identity line redacted]" if _ASSIST_IDENTITY_RE.search(line) else line
+        for line in text.split("\n")
+    )
+
+
+def _assist_page_text(run: "Run | DiskRun", page: int) -> tuple[str, str]:
+    """The page's text content, from the run's own record. Never an image.
+
+    Returns (text, mode). mode is "text_file" (sha256-verified text-lane page)
+    or "local_ocr_recompute" (photographed page re-read with the same local
+    RapidOCR engine the run used; no masking logic exists in the repo, so no
+    image is ever sent).
+    """
+    inp = _assist_inputs(run, page)
+    if inp is None:
+        raise AssistError(f"page {page} is not part of this run's record", 404)
+    kind = inp.get("kind")
+    sha = inp.get("sha256")
+    path_s = inp.get("path")
+    path: Path | None = None
+    if path_s:
+        candidate = Path(str(path_s))
+        if not candidate.is_absolute():
+            candidate = REPO / candidate
+        try:
+            resolved = candidate.resolve()
+            if REPO.resolve() not in resolved.parents and resolved.parent != REPO.resolve():
+                raise AssistError("page path is outside the repository", 403)
+            if resolved.is_file():
+                path = resolved
+        except OSError:
+            path = None
+    if path is not None and sha:
+        digest = hashlib.sha256()
+        try:
+            with open(path, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            raise AssistError("page file could not be read", 404) from None
+        if digest.hexdigest() != sha:
+            raise AssistError(
+                "page file on disk no longer matches the run's record (sha256 mismatch)",
+                409,
+            )
+    elif path is None:
+        raise AssistError(
+            "the run's page file is not available on disk, so its text cannot be recovered",
+            409,
+        )
+    if kind == "text":
+        try:
+            payload = path.read_bytes()
+        except OSError:
+            raise AssistError("page file could not be read", 404) from None
+        text = None
+        for encoding in ("utf-8", "utf-8-sig"):
+            try:
+                text = payload.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        if text is None:
+            raise AssistError("page text file is not valid UTF-8", 409)
+        return _assist_redact_identity(text.replace("\r\n", "\n").replace("\r", "\n")), "text_file"
+    # Photographed page: the run's OCR text was not persisted to the audit
+    # (audit stores text_len/sha256 only), so re-read it with the same local
+    # engine. Zero egress; the image bytes stay on this machine.
+    try:
+        import importlib
+
+        ingest = importlib.import_module("src.ingest")
+        text, _conf = ingest._ocr(str(path))
+    except Exception as exc:
+        raise AssistError(
+            f"local OCR of the photographed page failed: {type(exc).__name__}", 409
+        ) from None
+    if not (text or "").strip():
+        raise AssistError(
+            "local OCR returned no text for this page; nothing to send", 409
+        )
+    return _assist_redact_identity(text), "local_ocr_recompute"
+
+
+def _assist_provider_call(provider: str, model: str, key: str, text: str) -> str:
+    """One OpenAI-compatible chat/completions call. Returns the transcription."""
+    url = _PROVIDERS[provider].rstrip("/") + "/chat/completions"
+    payload = json.dumps({
+        "model": model,
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": _ASSIST_PROMPT},
+            {"role": "user", "content": (
+                "Page text from local OCR. No image is sent (masking is not "
+                "available in this build). Transcribe verbatim:\n\n" + text
+            )},
+        ],
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        url, data=payload, method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=_ASSIST_TIMEOUT_S) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as exc:
+        # Never echo the key or the request; the provider's own error body is
+        # not forwarded either — status code only.
+        raise AssistError(f"provider returned HTTP {exc.code}", 502) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise AssistError(
+            f"provider request failed: {type(exc).__name__}", 504
+        ) from None
+    try:
+        data = json.loads(body.decode("utf-8"))
+        content = data["choices"][0]["message"]["content"]
+    except Exception:
+        raise AssistError("provider response was not a valid chat completion", 502) from None
+    if not isinstance(content, str) or not content.strip():
+        raise AssistError("provider returned an empty transcription", 502)
+    return content
+
+
+def _assist_audit_append(run: "Run | DiskRun", record: dict) -> bool:
+    """Append one audit line to the run's own audit.jsonl. Hashes only."""
+    path = run.audit_path()
+    with _assist_lock:
+        try:
+            if not path.exists():
+                return False
+            with open(path, "ab") as handle:
+                if handle.tell():
+                    handle.seek(max(0, handle.tell() - 1))
+                    last = handle.read(1)
+                    handle.seek(0, os.SEEK_END)
+                    if last != b"\n":
+                        handle.write(b"\n")
+                handle.write(
+                    (json.dumps(record, ensure_ascii=False) + "\n").encode("utf-8")
+                )
+        except OSError:
+            return False
+    run.tailer.poll()
+    return True
+
+
+def _assist_gaps_append(run: "Run | DiskRun", entry: str) -> bool:
+    """Append the transcription to the run's gaps.md under the fixed section."""
+    path = run.shift_dir / "gaps.md"
+    section = "\n## Assisted reads (human confirmation required)\n"
+    with _assist_lock:
+        try:
+            existing = path.read_text(encoding="utf-8") if path.exists() else ""
+            if section not in existing:
+                with open(path, "a", encoding="utf-8") as handle:
+                    if existing and not existing.endswith("\n"):
+                        handle.write("\n")
+                    handle.write(section)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(entry)
+        except OSError:
+            return False
+    return True
+
+
+def assisted_read(run_id: str | None, page_raw: str | None, payload: dict) -> dict:
+    """The whole assisted lane, guarded. Raises AssistError on clean failures."""
+    try:
+        page = int(str(page_raw or "").strip())
+    except ValueError:
+        raise AssistError("page must be an integer") from None
+    if page < 1 or page > 100000:
+        raise AssistError("page is out of range")
+    run = _resolve_or_load(run_id)
+    if run is None:
+        raise AssistError("run not found", 404)
+
+    key = payload.get("key")
+    if not isinstance(key, str) or not key.strip() or len(key) > 2048:
+        raise AssistError(
+            "an API key is required in the request body "
+            "(it is used once, in memory, and never stored or logged)"
+        )
+    key = key.strip()
+
+    provider = payload.get("provider") or _ASSIST_DEFAULT_PROVIDER
+    if not isinstance(provider, str) or provider not in _PROVIDERS:
+        raise AssistError("unknown provider (expected vercel, groq or openrouter)")
+    model = payload.get("model") or _ASSIST_DEFAULT_MODEL
+    if not isinstance(model, str) or not model.strip() or len(model.strip()) > 200:
+        raise AssistError("model must be a non-empty string")
+    model = model.strip()
+
+    text, mode = _assist_page_text(run, page)
+    content_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    transcription = _assist_provider_call(provider, model, key, text)
+
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    entry = (
+        f"\n- {now} · page {page} · provider {provider} · model {model} · "
+        f"content sha256 {content_sha[:12]} · mode {mode}\n\n"
+        "  Verbatim transcription below. Machine-assisted: a human must confirm\n"
+        "  every line against the page before it is trusted.\n\n"
+        "  ```\n"
+        + "".join("  " + ln + "\n" for ln in transcription.splitlines())
+        + "  ```\n"
+    )
+    gaps_ok = _assist_gaps_append(run, entry)
+    run_id_real = _assist_run_id(run) or run.id
+    audit_ok = _assist_audit_append(run, {
+        "v": 1,
+        "kind": "assisted_read",
+        "run_id": run_id_real,
+        "ts": now,
+        "event": "assisted_read.request",
+        "page": page,
+        "provider": provider,
+        "model": model,
+        "mode": mode,
+        "masked": False,
+        "content_sha256": content_sha,
+        "crop_sha256": None,
+        "note": "no mask logic in repo; text-only send; no key or image bytes recorded",
+    })
+    return {
+        "run": run.id,
+        "page": page,
+        "provider": provider,
+        "model": model,
+        "mode": mode,
+        "masked": False,
+        "content_sha256": content_sha,
+        "transcription": transcription,
+        "gaps_updated": gaps_ok,
+        "audit_logged": audit_ok,
+        "disclaimer": "opt-in, human confirmation required — not part of the unattended agent run",
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ShiftBuddyConsole/1"
 
@@ -739,6 +1062,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(info)
         if path == "/api/scorecard":
             return self._send(run_scorecard())
+        if path == "/api/assisted":
+            try:
+                return self._send(assisted_read(q.get("run"), q.get("page"), payload))
+            except AssistError as exc:
+                return self._send({"error": str(exc)}, exc.status)
         return self._send({"error": "not found", "path": path}, 404)
 
 

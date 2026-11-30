@@ -31,6 +31,8 @@ sheets, drops them in a watched folder, and — with nobody at the keyboard — 
 pages cited), and `audit.jsonl` (every decision, every refusal, replayable). It never diagnoses,
 never prescribes, never sends, and never leaves the machine. A `STOP` file stops it mid-run.
 
+The unattended agent pipeline has zero network egress; the console has a separate opt-in assisted-read lane (human-pressed, BYOK key from the browser, identity lines redacted before sending) that is not part of the agent run.
+
 The design rule is the one that matters for a medical tool: **it refuses rather than guesses.**
 A page it cannot read is named, with the reason. A dose it cannot parse is left blank and
 listed. Two pages that disagree are both quoted. The verifier then re-reads the composed prose
@@ -41,6 +43,8 @@ and fails the run if any value in it is absent from the parsed facts — that is
 
 Python 3.10 or newer, **standard library only** — no `pip install`, no API keys, no network, no
 GPU, no model download. Verified cold on Linux with Python 3.14.
+
+The unattended agent pipeline has zero network egress; the console has a separate opt-in assisted-read lane (human-pressed, BYOK key from the browser, identity lines redacted before sending) that is not part of the agent run.
 
 The photographed-page (OCR) lane is optional and needs one extra package; see
 [Photographed pages](#photographed-pages-optional) below. Everything else runs on a bare

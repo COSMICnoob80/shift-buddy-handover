@@ -207,7 +207,7 @@
         <div class="gaps">
           <div class="gaps__head">
             <h2>Gaps in this handoff</h2>
-            <p>From the run&rsquo;s real gaps.md. Nothing was guessed to fill them.</p>
+            <p>From the run&rsquo;s real gaps.md. Nothing was guessed to fill them. <span class="hint">opt-in assisted read — human confirmation required — not part of the unattended run</span></p>
           </div>
           <div id="gapList"></div>
           <div class="gaps__foot" id="gapFoot">&mdash;</div>
@@ -226,11 +226,11 @@
       <div class="screenhead">
         <div>
           <h1>Assisted resolve</h1>
-          <p class="lede lede--plain">Some pages are too hard to read automatically. You look at the photo, and either type what it says or tap to send ONE cropped page to a cloud reader. The result is marked human-confirmed.</p>
-          <p class="lede">A design for a human-in-the-loop opt-in lane. It is <b>not wired in v1</b>: there is no cloud reader in this build, so this screen never sends anything.</p>
+          <p class="lede lede--plain">Some pages are too hard to read automatically. Press an assisted read on one refused page and only that page's text goes to your own provider key, with identity lines redacted first.</p>
+          <p class="hint">opt-in assisted read — human confirmation required — not part of the unattended run</p>
         </div>
         <div class="headaction">
-          <span class="chip chip--assist">assisted lane &middot; not wired in v1</span>
+          <span class="chip chip--assist">assisted lane &middot; opt-in</span>
         </div>
       </div>
 
@@ -238,7 +238,7 @@
         <div>
           <div class="frame">
             <div class="frame__chrome">
-              <span class="mono">design preview &middot; no page leaves this machine</span>
+              <span class="mono">text only &middot; identity lines redacted before send</span>
               <span class="chip" data-s="REFUSED">illustrative</span>
             </div>
             <div class="frame__body">
@@ -251,41 +251,66 @@
               </div>
             </div>
             <div class="framemeta">
-              <span>lane <b>off</b></span>
-              <span>cloud reader <b>not present</b></span>
-              <span>data sent <b style="color:var(--ok)">none</b></span>
+              <span>lane <b>off until pressed</b></span>
+              <span>cloud reader <b>your own key</b></span>
+              <span>data sent during a run <b style="color:var(--ok)">none</b></span>
             </div>
           </div>
 
           <div class="act" style="margin-top:16px">
             <div class="act__sec">
-              <h2>Why this screen cannot act</h2>
+              <h2>What this lane does</h2>
               <ul class="why">
-                <li><span class="k">status</span><span class="v">The assisted lane is specified but <b>not wired into v1</b>. No cloud call exists in the code path.</span></li>
-                <li><span class="k">safety</span><span class="v">Refused pages stay refused and are named in the gap list. Nothing is inferred to fill them.</span></li>
+                <li><span class="k">scope</span><span class="v">One page at a time, pressed by a human. The unattended pipeline never calls it.</span></li>
+                <li><span class="k">egress</span><span class="v">Only page text is sent. Lines matching MRN / M.R. No / patient name are redacted before the call; no image is sent.</span></li>
               </ul>
             </div>
           </div>
         </div>
 
         <div class="act">
-          <div class="act__sec">
-            <h2>What would leave this machine</h2>
-            <p>Nothing, in this build. The lane is shown so the design is inspectable; the buttons are disabled to keep that honest.</p>
-            <div class="warningline">
-              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 15 14H1L8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.4M8 11.8v.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>
-              <span>Assisted resolve is <b>not wired in v1</b>. This mirrors the honesty of the GGUF lane in <span class="mono">.env.example</span>.</span>
+          <div class="act__sec" id="assistSettings">
+            <h2>Settings</h2>
+            <p class="hint">saved in this browser only &middot; key is never written to the run's files or logs</p>
+            <div style="display:grid;gap:10px;margin-top:12px">
+              <label class="hint">Provider
+                <select id="assistProvider" style="display:block;width:100%;margin-top:4px;padding:8px">
+                  <option value="vercel" selected>vercel</option>
+                  <option value="groq">groq</option>
+                  <option value="openrouter">openrouter</option>
+                </select>
+              </label>
+              <label class="hint">Model
+                <input id="assistModel" type="text" value="deepseek/deepseek-v4.1-flash" style="display:block;width:100%;margin-top:4px;padding:8px">
+              </label>
+              <label class="hint">Key
+                <input id="assistKey" type="password" autocomplete="off" placeholder="your provider key" style="display:block;width:100%;margin-top:4px;padding:8px">
+              </label>
             </div>
-            <div class="actrow">
-              <button class="btn btn--primary" type="button" disabled>Resolve with one cloud read</button>
-              <button class="btn" type="button" disabled>Leave as a gap</button>
+            <div class="actrow" style="margin-top:12px">
+              <button class="btn btn--primary" id="assistSave" type="button">Save</button>
+              <span class="hint" id="assistSaveNote">&mdash;</span>
+            </div>
+            <div id="assistFallback" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+              <label class="hint">Page number
+                <input id="assistPage" type="number" min="1" max="100000" value="1" style="display:block;width:120px;margin-top:4px;padding:8px">
+              </label>
+              <div class="actrow" style="margin-top:10px">
+                <button class="btn btn--primary" id="assistRun" type="button" disabled>Assisted read</button>
+                <span class="hint" id="assistHint">save a key in Settings first</span>
+              </div>
+            </div>
+            <pre class="mono" id="assistOutput" style="white-space:pre-wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;line-height:1.6;color:var(--tx-2)">no assisted read yet</pre>
+            <div class="warningline" style="margin-top:12px">
+              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 15 14H1L8 2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.4M8 11.8v.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>
+              <span>The transcription is machine output. Confirm every line against the page before trusting it.</span>
             </div>
           </div>
         </div>
       </div>
 
       <div class="screenfoot">
-        <span class="hint">The assisted lane cannot start a run, cannot widen a crop, and is not reachable from this console because no cloud reader is configured.</span>
+        <span class="hint">This lane cannot start a run and is never used by the unattended agent. Nothing is sent during a run; a transcription must be confirmed by a human.</span>
         <button class="nextbtn" type="button" data-goto="5">Check the record <b>Every step, recorded &rarr;</b></button>
       </div>
     </section>
@@ -384,7 +409,8 @@
     run: null, meta: null, offset: 0, records: [], phase: "idle",
     stats: {}, handoff: null, gaps: null, parsed: null, status: null,
     mode: "sbar", filter: "all", activeIdx: 0, poll: null, finalized: false,
-    inputsByPage: {}, patientByPage: {}, startedAt: 0, scorecard: null
+    inputsByPage: {}, patientByPage: {}, startedAt: 0, scorecard: null,
+    assistResults: {}
   };
 
   /* ---------------- clock ---------------- */
@@ -954,18 +980,40 @@
 
   function renderGaps(){
     const host = $("gapList");
-    if(!S.gaps){ host.innerHTML = '<div class="gap"><p>No gaps file yet.</p></div>'; $("gapFoot").textContent="—"; return; }
+    const fallback = $("assistFallback");
+    if(!S.gaps){
+      host.innerHTML = '<div class="gap"><p>No gaps file yet.</p></div>';
+      $("gapFoot").textContent="—"; fallback.hidden = false; return;
+    }
     const lines = S.gaps.split("\n");
-    const items = []; let section = "";
+    const items = []; let section = ""; let numbered = 0;
+    const ready = !!assistKey();
     for(const raw of lines){
       const line = raw.trim();
       if(!line) continue;
       if(line.startsWith("## ")){ section = line.slice(3); continue; }
       if(line.startsWith("# ")) continue;
       if(line === "- none") continue;
-      items.push('<div class="gap"><div class="gap__t"><span class="chip" data-s="REFUSED">'+esc(section||"gap")+'</span></div><p>'+esc(line.replace(/^- /,""))+'</p></div>');
+      const pm = /unreadable|refus/i.test(section) ? line.match(/\bpage\s+(\d+)\b/i) : null;
+      let assist = "";
+      if(pm){
+        numbered += 1;
+        const hint = ready ? "" : '<span class="hint">save a key in Settings first</span>';
+        assist = '<div class="actrow" style="margin-top:8px">'+
+          '<button class="btn btn--sm" type="button" data-assist-page="'+pm[1]+'"'+
+          (ready ? '' : ' disabled title="save a key in Settings first"')+'>Assisted read</button>'+hint+'</div>';
+        if(S.assistResults[pm[1]]){
+          assist += '<pre class="mono" style="white-space:pre-wrap;font-size:11px;color:var(--tx-2)">'+
+            esc(S.assistResults[pm[1]])+'</pre>';
+        }
+      }
+      items.push('<div class="gap"><div class="gap__t"><span class="chip" data-s="REFUSED">'+esc(section||"gap")+'</span></div><p>'+esc(line.replace(/^- /,""))+'</p>'+assist+'</div>');
     }
     host.innerHTML = items.join("") || '<div class="gap__none">No gaps recorded in this run.</div>';
+    fallback.hidden = numbered > 0;
+    host.querySelectorAll("[data-assist-page]").forEach(b=>{
+      b.addEventListener("click", ()=>assistedRead(b.dataset.assistPage));
+    });
     const refused = (S.stats.refused||0);
     $("gapFoot").innerHTML = '<b>'+refused+' page(s) refused</b> &middot; named above, not filled in';
     $("ribbonGaps").textContent = refused + " refusals";
@@ -1022,6 +1070,70 @@
     window.print();
     setTimeout(restore, 500); // headless captures with no print event
   });
+
+  /* ---------------- opt-in assisted read (BYOK, human-pressed) ---------------- */
+  function assistStored(name, fallback){
+    try { return localStorage.getItem(name) || fallback; } catch(e){ return fallback; }
+  }
+  function assistKey(){ return assistStored("sbh_key", ""); }
+  function syncAssistButtons(){
+    const key = !!assistKey();
+    $("assistRun").disabled = !key || !S.run;
+    $("assistHint").textContent = !key ? "save a key in Settings first" : (!S.run ? "no run yet" : "");
+  }
+  function loadAssistSettings(){
+    $("assistProvider").value = assistStored("sbh_provider", "vercel");
+    $("assistModel").value = assistStored("sbh_model", "deepseek/deepseek-v4.1-flash");
+    $("assistKey").value = assistKey();
+    syncAssistButtons();
+  }
+  $("assistSave").addEventListener("click", ()=>{
+    const provider = $("assistProvider").value || "vercel";
+    const model = $("assistModel").value.trim() || "deepseek/deepseek-v4.1-flash";
+    const key = $("assistKey").value.trim();
+    try {
+      localStorage.setItem("sbh_provider", provider);
+      localStorage.setItem("sbh_model", model);
+      localStorage.setItem("sbh_key", key);
+      $("assistSaveNote").textContent = key ? "saved in this browser" : "key cleared";
+    } catch(e){
+      $("assistSaveNote").textContent = "browser storage unavailable";
+    }
+    syncAssistButtons();
+    renderGaps();
+  });
+  $("assistRun").addEventListener("click", ()=>assistedRead($("assistPage").value));
+  async function assistedRead(pageRaw){
+    const page = String(pageRaw || "").trim();
+    const key = assistKey();
+    if(!key){ toast("save a key in Settings first"); return; }
+    if(!/^\d+$/.test(page) || Number(page) < 1){ toast("enter a page number"); return; }
+    if(!S.run){ toast("no run yet"); return; }
+    const provider = assistStored("sbh_provider", "vercel");
+    const model = assistStored("sbh_model", "deepseek/deepseek-v4.1-flash");
+    $("assistOutput").textContent = "sending page " + page + " text (identity lines redacted)…";
+    try {
+      const data = await POST(
+        "/api/assisted?run="+encodeURIComponent(S.run)+"&page="+encodeURIComponent(page),
+        {provider: provider, model: model, key: key}
+      );
+      if(data.error){
+        $("assistOutput").textContent = "error: " + data.error;
+        toast("Assisted read failed");
+        return;
+      }
+      S.assistResults[page] = data.transcription;
+      const g = await api("/api/gaps?run="+encodeURIComponent(S.run));
+      S.gaps = g.text || null;
+      renderGaps();
+      $("assistOutput").textContent =
+        "page " + data.page + " · " + data.provider + " · " + data.model + "\n\n" + data.transcription;
+      toast("Assisted read recorded — confirm it against the page");
+    } catch(e){
+      $("assistOutput").textContent = "error: assisted read failed";
+      toast("Assisted read failed");
+    }
+  }
 
   /* ---------------- audit viewer ---------------- */
   function highlight(rec){
@@ -1101,6 +1213,7 @@
 
   /* ---------------- boot ---------------- */
   async function boot(){
+    loadAssistSettings();
     try {
       const wanted = new URLSearchParams(location.search).get("run");
       const meta = await api("/api/meta" + (wanted ? "?run=" + encodeURIComponent(wanted) : ""));
@@ -1127,7 +1240,7 @@
         setPhase("idle");
       }
     } catch(e){ setPhase("idle"); }
-    renderCounters(); renderAudit();
+    renderCounters(); renderAudit(); syncAssistButtons();
     $("lastRunNote").innerHTML = S.run
       ? ("showing run <b>"+esc(S.run)+"</b> · replay of the real audit")
       : "No run yet. Every counter on the next screen is read from the run's record.";
