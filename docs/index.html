@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Buddy Handover - two minute recording</title>
+<style>
+  :root{--ink:#111;--muted:#5b6670;--line:#e3e6e9;--teal:#0f7f76}
+  *{box-sizing:border-box}
+  body{margin:0;background:#fbfbfa;color:var(--ink);font:17px/1.55 Georgia,'Times New Roman',serif}
+  main{max-width:720px;margin:0 auto;padding:28px 20px 64px}
+  h1{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:600}
+  .sub{color:var(--muted);font-size:15px;margin:0 0 22px}
+  video{width:100%;border:1px solid var(--line);border-radius:6px;background:#000;display:block}
+  h2{font-size:16px;letter-spacing:.02em;text-transform:uppercase;color:var(--teal);margin:30px 0 8px;font-family:system-ui,sans-serif}
+  ul{padding-left:20px;margin:8px 0}
+  li{margin:6px 0}
+  .note{border-left:3px solid var(--teal);padding:10px 0 10px 14px;color:#333;background:#fff;margin:18px 0}
+  a{color:var(--teal)}
+  footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line);margin-top:32px;padding-top:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Shift Buddy Handover</h1>
+  <p class="sub">Two minutes, one real run of the tool, drawn from that run's own output files.</p>
+
+  <video controls preload="metadata" playsinline>
+    <source src="shift-buddy-handover-demo.mp4" type="video/mp4">
+    Your browser cannot play the video. The file is <a href="shift-buddy-handover-demo.mp4">here</a>.
+  </video>
+
+  <div class="note">
+    Paper sheets for one night shift go into a folder. With nobody at the keyboard, the tool
+    writes a structured handover, a list of every page it could not read, and a record of
+    where every line came from. It runs on one laptop, offline, and refuses instead of guessing.
+  </div>
+
+  <h2>What the recording shows</h2>
+  <ul>
+    <li>Nine pages in, fifteen patients out, one unattended run, nobody at the keyboard.</li>
+    <li>Every line of the handover ends with the page it came from.</li>
+    <li>A contradiction between two pages is quoted from both instead of being resolved by guessing.</li>
+    <li>Every page it could not read is named, with the reason.</li>
+    <li>A stop file halts the run within about a tenth of a second and leaves the record intact.</li>
+  </ul>
+
+  <h2>What it does not do yet</h2>
+  <ul>
+    <li>It does not read handwriting. A handwritten sheet is refused by name in the gap list.</li>
+    <li>It does not diagnose, prescribe, send anything, or touch the internet.</li>
+    <li>It is not a medical device and has not been clinically validated with real patient data.</li>
+  </ul>
+
+  <h2>The full record, if you want it</h2>
+  <p>Replay of the same run, with the audit trail and the 40 case test results:
+  <a href="https://cosmicnoob80-shift-buddy-handover.static.hf.space/">cosmicnoob80-shift-buddy-handover.static.hf.space</a></p>
+
+  <footer>Built by a medical officer at PAF Hospital. Runs on one laptop. No patient data leaves the machine.</footer>
+</main>
+</body>
+</html>
