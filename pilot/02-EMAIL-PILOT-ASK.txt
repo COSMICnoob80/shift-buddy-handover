@@ -1,0 +1,36 @@
+Subject: One ward, eight weeks, free: a handover tool I built, and a two minute video
+
+Assalam-o-alaikum Dr [NAME],
+
+I am a medical officer at PAF Hospital. Over the last months I built a small
+tool for the night handover and I would like one ward to try it free for eight
+weeks. This is not a sales email and there is nothing to buy at the end of it.
+
+What it does. Whoever closes the shift puts that shift's sheets in front of a
+laptop, about ten minutes once, and nothing else in the ward routine changes.
+The tool writes a structured handover in SBAR form where every line ends with
+the page it came from, and a second file listing everything it could not read,
+everything missing, and any two pages that contradict each other, quoted from
+both rather than resolved by guessing.
+
+What it does not do. It reads printed and typed pages. It does not read
+handwriting, and it says so on the page it refuses instead of inventing a
+dose. It does not diagnose, does not prescribe, does not send anything, and
+never touches the internet. It is not a medical device and it has not been
+tested on real patient data.
+
+What I am asking for. One ward, eight weeks, no cost and no contract. Ten
+minutes at the end of one shift, then the handover is there the next morning.
+If your team finds one missed item that would otherwise have been lost, that
+is the whole result I am after. If it costs your team time and gives nothing
+back, you tell me after two weeks and I stop.
+
+The recording is two minutes, and it opens on a phone:
+https://cosmicnoob80.github.io/shift-buddy-handover/
+
+If it looks worth ten minutes, I will bring the laptop to your office at
+whatever time you name.
+
+Dr [YOUR NAME]
+
+Medical Officer, PAF Hospital

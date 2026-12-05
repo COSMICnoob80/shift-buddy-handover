@@ -1,0 +1,16 @@
+Assalam-o-alaikum Dr [NAME],
+
+I am a medical officer at PAF Hospital. I built a small tool for night handovers and I am looking for one ward to try it for eight weeks, at no cost and with nothing to sign.
+
+What it does, exactly: whoever closes a shift puts that shift's sheets in front of a laptop, about ten minutes once, and nothing else in the ward routine changes. The tool writes a structured SBAR handover with every line ending in the page it came from, plus a gap list of anything it could not read. Printed and typed pages it reads. Handwritten pages it refuses by name instead of guessing at a dose, so a scrawl never quietly becomes a wrong number.
+
+It runs on one laptop with no internet. Nothing leaves that machine, and no patient data goes anywhere except a folder on it.
+
+If it saves your team one missed item, that is the whole result I am after. If it costs your team time and gives nothing back, you tell me after two weeks and I stop.
+
+The recording is two minutes if you want it before we speak: https://cosmicnoob80.github.io/shift-buddy-handover/
+
+May I bring the laptop to your office at a time you choose?
+
+Dr [YOUR NAME]
+Medical Officer, PAF Hospital
