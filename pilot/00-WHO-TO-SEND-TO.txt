@@ -1,0 +1,57 @@
+PILOT ASK - WHO TO SEND IT TO
+
+Nothing left to fill in. The message has a name, a signature and no brackets.
+Paste 01 into WhatsApp for this person and press send.
+
+PICKED: Wing Commander Dr. Aamir    033-322-24078
+
+WHY HIM
+He is already a personal contact, he is a serving wing commander, and he is a
+doctor. That combination means he either holds a ward or can send you to whoever
+does. He is not on the same rota as you, so asking him costs him nothing
+personally. This is a warm number, not a cold department, which is the whole
+point: a message to a ward head who has never seen you on the floor reads as a
+vendor pitch.
+
+IF YOUR WARD WORK IS AT MASROOR, SEND THIS ONE INSTEAD
+Wing Commander Khadim OC Hospital MASROOR    032-394-32651
+He is the only contact named as the officer commanding a hospital, and he is
+who you would actually be standing in front of.
+
+THE REST OF THE SWAP LIST
+All of these are in your phone contacts, ranks taken from the saved names.
+Change the first line of 01 and nothing else.
+
+1. Wing Commander Dr. Aamir            picked, personal contact
+2. Wing Commander Khadim OC Hospital MASROOR
+                                       best if the ward is at MASROOR
+3. Wng Cdr Nadia                        a wing commander who is also a doctor
+4. WC Dr Wajeeha / Wng Cdr Wajeeha      the same person saved twice
+5. Brig. Dr. Abid                       senior doctor, can open a door a ward
+                                        head cannot
+6. Dr Gulzar Saeed, Orthopaedic, PAF Hospital Faisal
+7. Dr. Ayesha, Nephrologist, Faisal
+8. Dr. Kamran, Gastroenterologist
+9. Dr. Kauser, Neurologist
+10. Dr. Shaukat, Gastroenterologist
+
+ONE THING TO KNOW BEFORE YOU PICK
+Not one clinician in your contacts is recorded as being at PAF Hospital
+Rawalpindi. The named ones sit at PAF Faisal, PAF MASROOR and PNS Shifa. So
+either the person who owns the rota at Rawalpindi is not saved under a name you
+would recognise, or the ward you have in mind is one of the three above. The
+message says only "a medical officer at PAF Hospital" and never names a site,
+so it is true either way, but the person you send it to should be someone who
+can actually give you a ward.
+
+WHAT NOT TO DO
+Do not send to a department you have never worked in.
+Do not put a ward name, a patient count or a shift detail in the message.
+Do not send anything off the ward laptop. The message says this already.
+
+AFTER SENDING, add one line to the send log in ~/SHIP-GATE.md:
+
+2026-12-05 | Shift Buddy | Wing Commander Dr. Aamir | WhatsApp | ~/shift-buddy-handover/pilot/01-WHATSAPP-PILOT-ASK.txt | SENT, awaiting reply
+
+If he replies with the name of the person who actually owns the rota, send
+03-AFTER-YES-WHAT-HAPPENS.txt to that person the same hour.

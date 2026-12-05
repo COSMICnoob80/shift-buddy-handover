@@ -1,6 +1,6 @@
 Subject: One ward, eight weeks, free: a handover tool I built, and a two minute video
 
-Assalam-o-alaikum Dr [NAME],
+Assalam-o-alaikum Wing Commander Dr. Aamir,
 
 I am a medical officer at PAF Hospital. Over the last months I built a small
 tool for the night handover and I would like one ward to try it free for eight
